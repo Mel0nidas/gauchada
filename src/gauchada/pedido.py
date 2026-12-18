@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable
 
 from gauchada import diagnostico, enganos, plata, textos  # T16: plata
+from gauchada import contrasenas  # T14
 from gauchada.elementos import Elemento, LeerElementos, agregar_elementos, resolver
 from gauchada.acciones import Accion, Ejecutor
 from gauchada.marcas import Escala, Marca, medir_captura
@@ -81,6 +82,9 @@ def atender_pedido(
     pedido = pedido.strip()
     if not pedido:
         return Resultado(textos.PEDIDO_VACIO)
+    if contrasenas.trae_secreto(pedido):  # T14: con una clave dictada no se mira ni se manda nada
+        log.warning("El pedido traía una clave: no se manda")
+        return Resultado(textos.NO_CON_CLAVES)
     carpeta = Path(tempfile.mkdtemp(prefix="gauchada-captura-"))
     try:
         try:
@@ -100,6 +104,7 @@ def atender_pedido(
                 elementos = leer_elementos(escala)
             except Exception:
                 log.exception("No se pudieron leer los elementos; el pedido sale solo con la captura")
+        contrasenas.tapar_elementos_en_archivo(ruta, elementos, escala)  # T14: segunda capa
         # T16: si la pantalla es de plata, el modelo lo sabe (la regla igual la cumple el ejecutor).
         veredicto = (guardia_de_plata or plata.Guardia()).mirar(elementos)
         try:
@@ -111,6 +116,7 @@ def atender_pedido(
             log.exception("Error inesperado en el motor")
             return Resultado(textos.FALLA)
         respuesta = interpretar(crudo)
+        contrasenas.cuidar_respuesta(respuesta, pedido)  # T14: el modelo no pide ni escribe claves
         if respuesta.engano is not None:  # T17: antes de todo lo demás; no se hace ninguna acción
             return aviso_de_engano(respuesta.engano, contacto, escala, elementos)
         if respuesta.marcas_elemento:

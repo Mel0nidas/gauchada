@@ -137,3 +137,11 @@ ATAJO_NO = "Esa tecla no la aprieto yo. Si hay que mandar algo, mandalo vos cuan
 ATAJO_SOLO_NAVEGADOR = "Eso lo hago solo en el navegador de internet. No toqué nada."
 ATAJO_CONTRASENA = "Ahí hay una contraseña: no toco nada."
 ATAJO_NO_PUDE = "No pude hacer eso. No toqué nada."
+
+# T14: contraseñas fuera de límites.
+NO_CON_CLAVES = (
+    "Las claves y los códigos no me los digas: no los uso ni los guardo. "
+    "Escribilos vos donde te los piden. Si querés, pedime que te marque dónde."
+)
+NO_PIDO_CLAVES = "Las claves y los códigos no me los digas a mí. Los escribís vos donde te los piden."
+CONTRASENA_LA_ESCRIBIS_VOS = "Las contraseñas las escribís vos. Te marco dónde."

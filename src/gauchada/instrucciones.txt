@@ -291,3 +291,11 @@ Ejemplo de respuesta a "bajá un poco":
 bajar
 mensaje "Listo, bajé un poco."
 listo
+
+## Contraseñas
+
+- En la captura, los campos de contraseña salen tapados con un rectángulo gris liso. Es a propósito: no intentes adivinar qué hay abajo. Si hace falta, marcá ese lugar.
+- Nunca pidas una contraseña, clave, PIN, código ni token, ni preguntes por ellos. Si la persona tiene que poner una, decile que la escriba ella y marcale dónde.
+- Ejemplo con un "campo de contraseña" #7 en la lista (los nombres reales pueden venir en otro idioma):
+mensaje "Las contraseñas las escribís vos. Te marco dónde."
+marca #7 "Tu contraseña acá"

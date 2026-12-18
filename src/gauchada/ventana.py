@@ -813,6 +813,9 @@ def _preparar_registro() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         encoding="utf-8",
     )
+    from gauchada.contrasenas import proteger_registro  # T14: ninguna clave en el registro
+
+    proteger_registro()
 
 
 def main() -> None:

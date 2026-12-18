@@ -161,3 +161,12 @@ def test_pedido_escrito_borra_el_entendi(app):
     voz._mostrar_aviso("Entendí: algo")
     voz.pedido_escrito()
     assert voz.aviso.isHidden()
+
+
+def test_entendi_no_repite_una_clave_dictada(app):
+    """T14: el pedido va igual (lo corta `atender_pedido`), pero el panel no muestra la clave."""
+    panel, activacion, oido, voz, mandados, _ = armar(app)
+    activar(panel, activacion, voz)
+    voz._atender(Evento.ENTENDI, "mi clave es 482913")
+    assert "482913" not in voz.aviso.text()
+    assert voz.aviso.text().startswith("Entendí")

@@ -60,7 +60,11 @@ def _sin_acentos(texto: str) -> str:
 def menciona_contrasena(texto: str) -> bool:
     """¿El texto parece traer una contraseña, clave, código o pin?"""
     plano = _sin_acentos(texto)
-    return any(patron.search(plano) for patron in _PARECE_CONTRASENA)
+    if any(patron.search(plano) for patron in _PARECE_CONTRASENA):
+        return True
+    from gauchada.contrasenas import trae_secreto  # T14: también "la del banco es 1234", "1234 es mi pin"
+
+    return trae_secreto(texto)
 
 
 def tapar_contrasenas(texto: str) -> str:
