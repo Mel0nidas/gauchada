@@ -16,8 +16,18 @@ import time
 from dataclasses import replace  # T15
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QLinearGradient, QPainter, QPen
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QGuiApplication,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QRegion,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsDropShadowEffect,
@@ -29,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gauchada import textos
+from gauchada import animacion, textos
 from gauchada.activacion import Activacion, Estado, MotorVigilado, captura_vigilada
 from gauchada.capa import Brillo, Capa
 from gauchada.captura import excluir_de_capturas, sacar_captura
@@ -79,9 +89,11 @@ RADIO_PANEL = 26
 SOMBRA = 14  # aire alrededor de cada ventana para la sombra
 
 # T02: la píldora de llamada. Cada estado tiene su texto; activa, muestra el botón de frenar.
-ANCHO_PILDORA = 330
+ANCHO_PILDORA = 330  # la píldora en reposo
+ANCHO_MAXIMO = 680  # hasta dónde se estira para mostrar lo que dijo la persona
 ALTO_PILDORA = 68
-ANCHO_BOTON = ANCHO_PILDORA + 2 * SOMBRA
+ANCHO_BOTON = ANCHO_MAXIMO + 2 * SOMBRA  # la ventana tiene el ancho máximo; la píldora se estira adentro
+DICHO_A_LA_VISTA = 2.4  # segundos que la píldora muestra lo que dijo la persona antes de "Pensando"
 ALTO_BOTON = ALTO_PILDORA + 2 * SOMBRA
 _ASPECTO = {
     Estado.APAGADO: textos.BOTON_APAGADO,
@@ -110,6 +122,9 @@ _BANDERAS_ENCIMA = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
 
 
 class BotonDeLlamada(QWidget):
+    """La píldora. Como en Skydive: se estira para mostrar lo que dijo la persona, el micrófono
+    se mueve mientras escucha y un brillo la recorre mientras piensa."""
+
     tocado = Signal()
     cambio = Signal(object)  # el estado nuevo: lo usa el brillo del borde de la pantalla
 
@@ -121,39 +136,131 @@ class BotonDeLlamada(QWidget):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Tocame si necesitás ayuda")
         self.estado = Estado.APAGADO
+        # Movimiento.
+        self.reloj = time.monotonic  # se puede cambiar para dibujar un instante dado
+        self.dicho = ""  # lo que dijo la persona, para mostrarlo un momento
+        self._dicho_desde = 0.0
+        self._estado_desde = self.reloj()
+        self._ancho = float(ANCHO_PILDORA)
+        self._letra = QFont("Segoe UI", 18, QFont.DemiBold)
+        self._cuadro = QTimer(self)
+        self._cuadro.setInterval(animacion.CUADRO_MS)
+        self._cuadro.timeout.connect(self._avanzar)
+
+    # --- qué se muestra ---
+
+    def _mostrando_dicho(self) -> bool:
+        return (
+            animacion.activas()
+            and bool(self.dicho)
+            and self.estado is Estado.TRABAJANDO
+            and self.reloj() - self._dicho_desde < DICHO_A_LA_VISTA
+        )
+
+    def texto(self) -> str:
+        return self.dicho if self._mostrando_dicho() else _ASPECTO[self.estado]
+
+    def _ancho_meta(self) -> float:
+        activo = self.estado is not Estado.APAGADO
+        justo = 28 + QFontMetricsF(self._letra).horizontalAdvance(self.texto()) + (150 if activo else 84)
+        return float(max(ANCHO_PILDORA, min(ANCHO_MAXIMO, justo)))
+
+    def caja(self) -> QRectF:
+        """Dónde está la píldora dentro de la ventana."""
+        return QRectF((self.width() - self._ancho) / 2, SOMBRA, self._ancho, ALTO_PILDORA)
+
+    def _avanzar(self) -> None:
+        meta = self._ancho_meta()
+        self._ancho += (meta - self._ancho) * 0.28  # se estira con un poco de elástico
+        quieto = abs(meta - self._ancho) < 0.5
+        if quieto:
+            self._ancho = meta
+        if quieto and self.estado is Estado.APAGADO and self.reloj() - self._estado_desde > 0.5:
+            self._cuadro.stop()
+        self.update()
 
     def paintEvent(self, _evento) -> None:  # noqa: N802 (nombre de Qt)
+        vivo = animacion.activas()
+        if not vivo:
+            self._ancho = self._ancho_meta()
+        ahora = self.reloj()
+        desde_estado = ahora - self._estado_desde if vivo else 10.0
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        caja = QRectF(SOMBRA, SOMBRA, ANCHO_PILDORA, ALTO_PILDORA)
+        caja = self.caja()
         radio = ALTO_PILDORA / 2
+        activo = self.estado is not Estado.APAGADO
         # Sombra suave: varias pasadas cada vez más grandes y más claras.
         p.setPen(Qt.NoPen)
         for i in range(SOMBRA, 0, -2):
             p.setBrush(QColor(20, 60, 120, 5))
             p.drawRoundedRect(caja.adjusted(-i, -i + 3, i, i + 3), radio + i, radio + i)
+        if vivo and self.estado is Estado.ESCUCHANDO:  # un halo celeste que late: "te estoy escuchando"
+            late = animacion.onda(ahora, 1.6)
+            halo = QColor(AZUL)
+            halo.setAlpha(int(26 + 34 * late))
+            p.setBrush(halo)
+            crece = 3 + 5 * late
+            p.drawRoundedRect(caja.adjusted(-crece, -crece, crece, crece), radio + crece, radio + crece)
         vidrio = QLinearGradient(caja.topLeft(), caja.bottomLeft())
         vidrio.setColorAt(0, QColor(VIDRIO_ARRIBA))
         vidrio.setColorAt(1, QColor(VIDRIO_ABAJO))
-        activo = self.estado is not Estado.APAGADO
         p.setPen(QPen(QColor(AZUL if activo else VIDRIO_BORDE), 3 if activo else 1.5))
         p.setBrush(vidrio)
         p.drawRoundedRect(caja, radio, radio)
-        # El texto del estado, a la izquierda.
-        p.setPen(QColor(NEGRO))
-        p.setFont(QFont("Segoe UI", 18, QFont.DemiBold))
-        p.drawText(caja.adjusted(28, 0, -120, 0), Qt.AlignVCenter | Qt.AlignLeft, _ASPECTO[self.estado])
+        if vivo and self.estado is Estado.TRABAJANDO:  # un brillo que la recorre mientras piensa
+            contorno = QPainterPath()
+            contorno.addRoundedRect(caja.adjusted(2, 2, -2, -2), radio - 2, radio - 2)
+            p.save()
+            p.setClipPath(contorno)
+            x = caja.left() - 140 + (caja.width() + 280) * ((ahora % 1.9) / 1.9)
+            banda = QLinearGradient(QPointF(x - 70, 0), QPointF(x + 70, 0))
+            banda.setColorAt(0, QColor(255, 255, 255, 0))
+            banda.setColorAt(0.5, QColor(255, 255, 255, 190))
+            banda.setColorAt(1, QColor(255, 255, 255, 0))
+            p.fillRect(QRectF(x - 70, caja.top(), 140, caja.height()), banda)
+            p.restore()
+        # El texto, a la izquierda: el estado, o lo que dijo la persona.
+        texto = self.texto()
+        medidas = QFontMetricsF(self._letra)
+        lugar = caja.adjusted(28, 0, -(150 if activo else 66), 0)
+        tinta = QColor(NEGRO)
+        if vivo:
+            tinta.setAlphaF(max(0.0, min(1.0, animacion.tramo(desde_estado, 0.0, 0.22))))
+        p.setPen(tinta)
+        p.setFont(self._letra)
+        visible = medidas.elidedText(texto, Qt.ElideRight, lugar.width())
+        p.drawText(lugar, Qt.AlignVCenter | Qt.AlignLeft, visible)
+        if vivo and self.estado is Estado.TRABAJANDO and not self._mostrando_dicho():
+            x = lugar.left() + medidas.horizontalAdvance(visible) + 10  # tres puntitos que saltan
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(NEGRO))
+            for i in range(3):
+                salto = max(0.0, animacion.onda(ahora, 1.0, -i * 0.16) - 0.5) * 2
+                p.drawEllipse(QPointF(x + i * 11, caja.center().y() + 7 - 9 * salto), 3.2, 3.2)
         # A la derecha: el micrófono y, mientras está activo, el botón negro de frenar.
         cy = caja.center().y()
         x_freno = caja.right() - 12 - 22
-        x_micro = x_freno - 54 if activo else caja.right() - 38
+        x_micro = x_freno - 66 if activo else caja.right() - 38
+        if vivo and self.estado is Estado.ESCUCHANDO:  # barritas de sonido a los lados del micrófono
+            lapiz = QPen(QColor(AZUL), 3.4)
+            lapiz.setCapStyle(Qt.RoundCap)
+            p.setPen(lapiz)
+            for i, lado in enumerate((-30, -21, 21, 30)):
+                alto = 4 + 11 * animacion.onda(ahora, 0.62 + 0.11 * i, i * 0.27)
+                p.drawLine(QPointF(x_micro + lado, cy - alto), QPointF(x_micro + lado, cy + alto))
         self._dibujar_microfono(p, x_micro, cy)
         if activo:
+            crece = animacion.rebote(animacion.tramo(desde_estado, 0.05, 0.3)) if vivo else 1.0
+            p.save()
+            p.translate(x_freno, cy)
+            p.scale(max(crece, 0.01), max(crece, 0.01))
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(NEGRO))
-            p.drawEllipse(QPointF(x_freno, cy), 22, 22)
+            p.drawEllipse(QPointF(0, 0), 22, 22)
             p.setBrush(QColor(BLANCO))
-            p.drawRoundedRect(QRectF(x_freno - 8, cy - 8, 16, 16), 3, 3)
+            p.drawRoundedRect(QRectF(-8, -8, 16, 16), 3, 3)
+            p.restore()
 
     def _dibujar_microfono(self, p: QPainter, cx: float, cy: float) -> None:
         lapiz = QPen(QColor(NEGRO), 2.6)
@@ -169,9 +276,24 @@ class BotonDeLlamada(QWidget):
             self.tocado.emit()
 
     def mostrar_estado(self, estado: Estado) -> None:
+        if estado is not self.estado:
+            self._estado_desde = self.reloj()
+        if estado is not Estado.TRABAJANDO:
+            self.dicho = ""
         self.estado = estado
+        if animacion.activas():
+            self._cuadro.start()
         self.update()
         self.cambio.emit(estado)
+
+    def mostrar_dicho(self, texto: str) -> None:
+        """Lo que dijo la persona: la píldora se estira y lo muestra un momento, antes de "Pensando"."""
+        self.dicho = " ".join(texto.split())
+        self._dicho_desde = self.reloj()
+        self._estado_desde = self.reloj()  # el texto nuevo entra aclarándose
+        if animacion.activas():
+            self._cuadro.start()
+        self.update()
 
 
 class PanelDelPedido(QWidget):
@@ -185,6 +307,12 @@ class PanelDelPedido(QWidget):
         super().__init__(None, _BANDERAS_ENCIMA)
         self.setAttribute(Qt.WA_TranslucentBackground)  # esquinas redondas de verdad y lugar para la sombra
         self.setFixedWidth(560 + 2 * SOMBRA)
+        # Movimiento: desde cuándo está apareciendo la burbuja y descubriéndose el mensaje.
+        self._aparece_desde: float | None = None
+        self._descubre_desde: float | None = None
+        self._cuadro = QTimer(self)
+        self._cuadro.setInterval(animacion.CUADRO_MS)
+        self._cuadro.timeout.connect(self._avanzar)
         self.setStyleSheet(
             f"""
             QWidget#panel {{ background: {BLANCO}; border: 1px solid #d5dbe5; border-radius: {RADIO_PANEL}px; }}
@@ -275,8 +403,63 @@ class PanelDelPedido(QWidget):
         self.mandar.emit(texto)
 
     def mostrar_mensaje(self, texto: str) -> None:
+        cambio = texto != self.mensaje.text()
         self.mensaje.setText(texto)
         self._ajustar_alto()
+        if cambio:
+            self._descubrir_mensaje()
+
+    # --- movimiento ---
+
+    def showEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
+        super().showEvent(evento)
+        if animacion.activas():  # la burbuja aparece aclarándose
+            self._aparece_desde = time.monotonic()
+            self.setWindowOpacity(0.0)
+            self._cuadro.start()
+
+    def hideEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
+        super().hideEvent(evento)
+        self._cuadro.stop()
+        self._aparece_desde = self._descubre_desde = None
+        self.setWindowOpacity(1.0)
+        self.mensaje.clearMask()
+
+    def _descubrir_mensaje(self) -> None:
+        """Como la burbuja de Skydive, que se escribe sola: el mensaje se descubre renglón por renglón."""
+        if not animacion.activas() or not self.isVisible():
+            self.mensaje.clearMask()
+            return
+        self._descubre_desde = time.monotonic()
+        self.mensaje.setMask(QRegion(0, 0, 1, 1))
+        self._cuadro.start()
+
+    def _avanzar(self) -> None:
+        ahora = time.monotonic()
+        sigue = False
+        if self._aparece_desde is not None:
+            avance = animacion.tramo(ahora - self._aparece_desde, 0, 0.2)
+            self.setWindowOpacity(animacion.suave(avance))
+            if avance >= 1:
+                self._aparece_desde = None
+            else:
+                sigue = True
+        if self._descubre_desde is not None:
+            alto_renglon = max(1, self.mensaje.fontMetrics().lineSpacing())
+            ancho, alto = self.mensaje.width(), self.mensaje.height()
+            renglones = max(1, round(alto / alto_renglon))
+            avance = animacion.tramo(ahora - self._descubre_desde, 0, min(1.1, 0.3 * renglones)) * renglones
+            if avance >= renglones:
+                self._descubre_desde = None
+                self.mensaje.clearMask()
+            else:
+                enteros = int(avance)
+                zona = QRegion(0, 0, ancho, enteros * alto_renglon)
+                zona += QRegion(0, enteros * alto_renglon, int(ancho * (avance - enteros)) + 1, alto_renglon)
+                self.mensaje.setMask(zona)
+                sigue = True
+        if not sigue:
+            self._cuadro.stop()
 
     def _ajustar_alto(self) -> None:
         """Que el mensaje entre entero: Qt se queda corto con un texto largo que corta en renglones."""
@@ -355,6 +538,7 @@ class Asistente:
         self.capa = Capa()
         self.brillo = Brillo()  # el borde celeste de la pantalla mientras está activo
         self.boton.cambio.connect(lambda estado: self.brillo.mostrar(estado is not Estado.APAGADO))
+        self.boton.cambio.connect(lambda estado: self.brillo.respirar(estado is Estado.TRABAJANDO))
         self.avisador = _Avisador()
         self.avisador.respuesta.connect(self._llego_respuesta)
         self.boton.tocado.connect(self._tocar_boton)
@@ -446,6 +630,8 @@ class Asistente:
         x = zona.center().x() - self.boton.width() // 2
         y = zona.top() + MARGEN - SOMBRA
         self.boton.move(x, y)
+        # La gota que vuela hasta las marcas sale del borde de abajo de la píldora.
+        self.capa.origen = (zona.center().x(), y + SOMBRA + ALTO_PILDORA)
         self.panel.adjustSize()
         self.panel.move(QPoint(zona.center().x() - self.panel.width() // 2, y + self.boton.height() - SOMBRA))
 
@@ -628,6 +814,8 @@ class Asistente:
         self.vigilancia.start()
         self.voz.sincronizar()  # trabajando: el micrófono queda solo atento a un "pará"
         self.boton.mostrar_estado(self.activacion.estado)
+        if not seguimiento:  # la píldora muestra un momento lo que dijo (nunca una clave)
+            self.boton.mostrar_dicho(para_mostrar(original))
         self.capa.borrar()
         self.panel.esperando(True)
         self.panel.mostrar_mensaje(textos.TRABAJANDO if aviso_previo is None else f"{aviso_previo}\n{textos.TRABAJANDO}")

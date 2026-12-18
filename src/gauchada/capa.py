@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -25,9 +26,11 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPolygonF,
+    QRegion,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
+from gauchada import animacion
 from gauchada.captura import excluir_de_capturas
 from gauchada.marcas import (
     Escala,
@@ -73,6 +76,20 @@ ESCALA_CURSOR = 1.6
 # La flecha, con la punta en (0, 0), en píxeles lógicos antes de agrandarla.
 FLECHA_CURSOR = ((0, 0), (0, 34), (9, 26), (15, 40), (22, 37), (16, 24), (27, 24))
 RADIO_TOQUE = 30  # el anillo que se ve cuando toca
+
+# Movimiento, como Skydive: una gota sale de la píldora, vuela hasta lo marcado, la marca
+# se traza sola y la burbuja se escribe letra por letra. Tiempos en segundos.
+VUELO = 0.45  # lo que tarda la gota en llegar
+ENTRE_MARCAS = 0.22  # cada marca empieza un poco después de la anterior
+TRAZADO = 0.42  # lo que tarda en trazarse un círculo o un recuadro
+POR_LETRA = 0.028  # la burbuja se escribe sola
+ESCRITURA_MAXIMA = 0.9
+LATIDO_CADA = 2.6  # cada tanto, un anillo sale de la marca para que la mirada vuelva ahí
+LATIDO_DURA = 0.8
+LATIDO_CRECE = 30
+COLOR_GOTA = "#cfe8ff"
+RADIO_GOTA = 13
+RADIO_PLUMA = 7  # el punto negro que "escribe" la burbuja
 
 _GWL_EXSTYLE = -20
 _WS_EX_TRANSPARENT = 0x00000020
@@ -144,6 +161,16 @@ class Capa(QWidget):
         self._sondeo = QTimer(self)
         self._sondeo.setInterval(SONDEO_MS)
         self._sondeo.timeout.connect(self._sondear)
+        # Movimiento: de dónde sale la gota (el borde de abajo de la píldora, en la pantalla),
+        # cuándo aparecieron las marcas y el reloj (se puede cambiar para dibujar un instante dado).
+        self.origen: tuple[float, float] | None = None
+        self.reloj = time.monotonic
+        self._animada = False
+        self._nacieron = 0.0
+        self._vuelo = 0.0
+        self._cuadro = QTimer(self)
+        self._cuadro.setInterval(animacion.CUADRO_MS)
+        self._cuadro.timeout.connect(self._avanzar)
 
     def preparar(self) -> bool:
         """Crea la ventana, le pone los estilos y la saca de las capturas. Devuelve si quedó excluida."""
@@ -174,13 +201,47 @@ class Capa(QWidget):
         if not self.marcas:
             self.borrar()
             return
+        self._empezar_movimiento()
         self.update()
         self.show()
         self.raise_()
         self._empezar_sondeo()
 
+    # --- movimiento ---
+
+    def _empezar_movimiento(self) -> None:
+        self._animada = animacion.activas()
+        self._nacieron = self.reloj()
+        self._vuelo = VUELO if self._animada and self.origen is not None else 0.0
+        if self._animada:
+            self._cuadro.start()
+
+    def edad(self) -> float:
+        """Segundos desde que aparecieron las marcas; sin movimiento, "hace mucho" (todo terminado)."""
+        return self.reloj() - self._nacieron if self._animada else float("inf")
+
+    def _edad_de(self, indice: int) -> float:
+        return self.edad() - self._vuelo - indice * ENTRE_MARCAS
+
+    def _avanzar(self) -> None:
+        if not self.marcas:
+            self._cuadro.stop()
+            return
+        asentado = self._vuelo + len(self.marcas) * ENTRE_MARCAS + TRAZADO + ESCRITURA_MAXIMA + 0.6
+        if self.edad() < asentado:
+            self.update()
+            return
+        # Ya está todo dibujado: solo se repinta alrededor de cada marca, para el latido.
+        zona = QRegion()
+        margen = LATIDO_CRECE + TRAZO_BORDE + 8
+        for marca in self.marcas:
+            r = agrandar(marca.rect, margen)
+            zona += QRegion(int(r.x), int(r.y), int(r.ancho) + 1, int(r.alto) + 1)
+        self.update(zona)
+
     def borrar(self) -> None:
         self._sondeo.stop()
+        self._cuadro.stop()
         self.marcas = []
         self.cursor = None  # T12
         self.hide()
@@ -259,17 +320,22 @@ class Capa(QWidget):
         medidas = QFontMetricsF(letra)
         textos: list[str] = []
         pedidos: list[PedidoDeEtiqueta] = []
-        for marca in self.marcas:
+        edades: list[float] = []
+        for indice, marca in enumerate(self.marcas):
+            e = self._edad_de(indice)
             if marca.forma is Forma.FLECHA:
-                zona_etiqueta, lejos_de = self._dibujar_flecha(p, marca, lienzo)
+                zona_etiqueta, lejos_de = self._dibujar_flecha(p, marca, lienzo, e)
             elif marca.forma is Forma.PASO:
-                zona_etiqueta, lejos_de = self._dibujar_paso(p, marca, adentro, lienzo), None
+                zona_etiqueta, lejos_de = self._dibujar_paso(p, marca, adentro, lienzo, e), None
             else:
                 zona = agrandar(marca.rect, AIRE)
                 zona = correr_adentro(zona, adentro) if marca.forma is Forma.CIRCULO else recortar(zona, adentro)
-                self._dibujar_forma(p, marca.forma, zona)
+                if e > 0:
+                    self._dibujar_latido(p, marca.forma, zona, e)
+                    self._dibujar_forma(p, marca.forma, zona, animacion.suave(animacion.tramo(e, 0, TRAZADO)))
                 zona_etiqueta, lejos_de = agrandar(zona, TRAZO_BORDE / 2), None
             if marca.etiqueta:
+                edades.append(e)
                 texto = medidas.elidedText(
                     marca.etiqueta, Qt.ElideRight, max(50.0, lienzo.ancho - 4 * RELLENO_ETIQUETA)
                 )
@@ -278,8 +344,9 @@ class Capa(QWidget):
                 textos.append(texto)
                 pedidos.append(PedidoDeEtiqueta(zona_etiqueta, ancho, alto, lejos_de))
         # Las etiquetas van al final, encima de todo, ubicadas juntas para que no se pisen.
-        for texto, lugar in zip(textos, ubicar_etiquetas(pedidos, lienzo, separacion=6)):
-            self._dibujar_caja_de_etiqueta(p, texto, lugar, letra)
+        for texto, lugar, e in zip(textos, ubicar_etiquetas(pedidos, lienzo, separacion=6), edades):
+            self._dibujar_caja_de_etiqueta(p, texto, lugar, letra, e)
+        self._dibujar_gota(p)
         if self.cursor is not None:  # T12: el cursor propio, encima de todo
             self._dibujar_cursor(p, *self.cursor)
         p.end()
@@ -305,53 +372,124 @@ class Capa(QWidget):
         p.setBrush(QColor(COLOR_CURSOR))
         p.drawEllipse(QPointF(x, y), RADIO_CURSOR, RADIO_CURSOR)
 
-    def _dibujar_flecha(self, p: QPainter, marca: MarcaEnPantalla, lienzo: Rect):
-        """Palo con borde negro y punta llena. Devuelve dónde va la etiqueta: junto a la cola."""
+    def _dibujar_flecha(self, p: QPainter, marca: MarcaEnPantalla, lienzo: Rect, e: float = float("inf")):
+        """Palo con borde negro y punta llena. Devuelve dónde va la etiqueta: junto a la cola.
+
+        Con movimiento, el palo crece desde la cola y la punta aparece al llegar.
+        """
         hasta = marca.rect.centro
         desde = marca.desde or hasta
         base, izquierda, derecha = cabeza_de_flecha(desde, hasta, LARGO_PUNTA, ANCHO_PUNTA)
+        r = TRAZO_BORDE / 2
+        zona = Rect(desde[0] - r, desde[1] - r, 2 * r, 2 * r)
+        if e <= 0:
+            return zona, hasta
+        largo = animacion.suave(animacion.tramo(e, 0, 0.34))
+        punta = animacion.rebote(animacion.tramo(e, 0.28, 0.24))
+        fin = (desde[0] + (base[0] - desde[0]) * largo, desde[1] + (base[1] - desde[1]) * largo)
         for color, ancho in ((COLOR_BORDE, TRAZO_BORDE), (COLOR_MARCA, TRAZO)):
             lapiz = QPen(QColor(color), ancho)
             lapiz.setCapStyle(Qt.RoundCap)
             p.setPen(lapiz)
-            p.drawLine(QPointF(*desde), QPointF(*base))
-        lapiz = QPen(QColor(COLOR_BORDE), 4)
-        lapiz.setJoinStyle(Qt.RoundJoin)
-        p.setPen(lapiz)
-        p.setBrush(QColor(COLOR_MARCA))
-        p.drawPolygon(QPolygonF([QPointF(*hasta), QPointF(*izquierda), QPointF(*derecha)]))
-        r = TRAZO_BORDE / 2
-        return Rect(desde[0] - r, desde[1] - r, 2 * r, 2 * r), hasta
+            p.drawLine(QPointF(*desde), QPointF(*fin))
+        if punta > 0:
+            def crecida(punto):
+                return QPointF(base[0] + (punto[0] - base[0]) * punta, base[1] + (punto[1] - base[1]) * punta)
 
-    def _dibujar_paso(self, p: QPainter, marca: MarcaEnPantalla, adentro: Rect, lienzo: Rect) -> Rect:
+            lapiz = QPen(QColor(COLOR_BORDE), 4)
+            lapiz.setJoinStyle(Qt.RoundJoin)
+            p.setPen(lapiz)
+            p.setBrush(QColor(COLOR_MARCA))
+            p.drawPolygon(QPolygonF([crecida(hasta), crecida(izquierda), crecida(derecha)]))
+            self._dibujar_latido(p, Forma.CIRCULO, Rect(hasta[0] - 10, hasta[1] - 10, 20, 20), e)
+        return zona, hasta
+
+    def _dibujar_paso(
+        self, p: QPainter, marca: MarcaEnPantalla, adentro: Rect, lienzo: Rect, e: float = float("inf")
+    ) -> Rect:
         """Anillo alrededor del punto y un círculo lleno con el número. Devuelve la zona que ocupa."""
         anillo = correr_adentro(marca.rect, adentro)
-        self._dibujar_forma(p, Forma.CIRCULO, anillo)
         cx, cy = insignia_de_paso(anillo, RADIO_INSIGNIA + 2, lienzo)
         r = RADIO_INSIGNIA
-        p.setPen(QPen(QColor(COLOR_MARCA), 4))
-        p.setBrush(QColor(COLOR_BORDE))
-        p.drawEllipse(QPointF(cx, cy), r, r)
-        p.setFont(QFont("Segoe UI", LETRA_PASO, QFont.Bold))
-        p.setPen(QColor(COLOR_MARCA))
-        p.drawText(QRectF(cx - r, cy - r, 2 * r, 2 * r), Qt.AlignCenter, str(marca.numero))
         insignia = Rect(cx - r - 2, cy - r - 2, 2 * r + 4, 2 * r + 4)
-        return unir(agrandar(anillo, TRAZO_BORDE / 2), insignia)
+        zona = unir(agrandar(anillo, TRAZO_BORDE / 2), insignia)
+        if e <= 0:
+            return zona
+        self._dibujar_latido(p, Forma.CIRCULO, anillo, e)
+        self._dibujar_forma(p, Forma.CIRCULO, anillo, animacion.suave(animacion.tramo(e, 0, TRAZADO)))
+        crece = animacion.rebote(animacion.tramo(e, 0.18, 0.28))  # la insignia aparece de golpe
+        if crece > 0:
+            p.save()
+            p.translate(cx, cy)
+            p.scale(crece, crece)
+            p.setPen(QPen(QColor(COLOR_MARCA), 4))
+            p.setBrush(QColor(COLOR_BORDE))
+            p.drawEllipse(QPointF(0, 0), r, r)
+            p.setFont(QFont("Segoe UI", LETRA_PASO, QFont.Bold))
+            p.setPen(QColor(COLOR_MARCA))
+            p.drawText(QRectF(-r, -r, 2 * r, 2 * r), Qt.AlignCenter, str(marca.numero))
+            p.restore()
+        return zona
 
-    def _dibujar_forma(self, p: QPainter, forma: Forma, zona: Rect) -> None:
+    def _dibujar_forma(self, p: QPainter, forma: Forma, zona: Rect, avance: float = 1.0) -> None:
+        """El círculo o el recuadro. Con `avance` menor que 1 se ve a medio trazar, como dibujado a mano."""
         caja = QRectF(zona.x, zona.y, zona.ancho, zona.alto)
+        camino = QPainterPath()
+        if forma is Forma.CIRCULO:
+            camino.arcMoveTo(caja, 90)
+            camino.arcTo(caja, 90, -360)  # desde arriba, en el sentido del reloj
+        else:
+            camino.addRoundedRect(caja, 6, 6)
+        largo = camino.length()
         p.setBrush(Qt.NoBrush)
         for color, ancho in ((COLOR_BORDE, TRAZO_BORDE), (COLOR_MARCA, TRAZO)):
             lapiz = QPen(QColor(color), ancho)
             lapiz.setJoinStyle(Qt.RoundJoin)
+            if avance < 1:
+                lapiz.setCapStyle(Qt.RoundCap)
+                lapiz.setDashPattern([max(0.01, largo * avance / ancho), 2 * largo / ancho + 10])
             p.setPen(lapiz)
+            p.drawPath(camino)
+
+    def _dibujar_latido(self, p: QPainter, forma: Forma, zona: Rect, e: float) -> None:
+        """Cada tanto, un anillo sale de la marca y se desvanece: lleva la mirada de vuelta ahí."""
+        if not self._animada:
+            return
+        desde = TRAZADO + 0.5
+        if e < desde:
+            return
+        fase = ((e - desde) % LATIDO_CADA) / LATIDO_DURA
+        if fase >= 1:
+            return
+        crece = LATIDO_CRECE * animacion.suave(fase)
+        caja = QRectF(zona.x - crece, zona.y - crece, zona.ancho + 2 * crece, zona.alto + 2 * crece)
+        fuerza = (1 - fase) ** 1.5
+        p.setBrush(Qt.NoBrush)
+        for color, ancho, alfa in ((COLOR_MARCA, 9, 200), (COLOR_BRILLO, 5, 255)):  # celeste: se ve sobre claro y oscuro
+            tinta = QColor(color)
+            tinta.setAlpha(int(alfa * fuerza))
+            p.setPen(QPen(tinta, ancho))
             if forma is Forma.CIRCULO:
                 p.drawEllipse(caja)
             else:
-                p.drawRoundedRect(caja, 6, 6)
+                p.drawRoundedRect(caja, 6 + crece, 6 + crece)
 
-    def _dibujar_caja_de_etiqueta(self, p: QPainter, texto: str, lugar: Rect, letra: QFont) -> None:
-        caja = QRectF(lugar.x, lugar.y, lugar.ancho, lugar.alto)
+    def _dibujar_caja_de_etiqueta(
+        self, p: QPainter, texto: str, lugar: Rect, letra: QFont, e: float = float("inf")
+    ) -> None:
+        """La burbuja blanca. Con movimiento, nace de un punto y se escribe sola, con el punto negro de pluma."""
+        if e <= 0.2:
+            return
+        medidas = QFontMetricsF(letra)
+        escribe = animacion.tramo(e, 0.36, min(ESCRITURA_MAXIMA, POR_LETRA * max(1, len(texto))))
+        visible = texto if escribe >= 1 else texto[: int(len(texto) * escribe)]
+        ancho = lugar.ancho
+        if escribe < 1:  # la burbuja crece con lo escrito
+            ancho = min(lugar.ancho, 2 * RELLENO_ETIQUETA + medidas.horizontalAdvance(visible) + 3 * RADIO_PLUMA)
+            ancho = max(ancho, lugar.alto)
+        caja = QRectF(lugar.x, lugar.y, ancho, lugar.alto)
+        p.save()
+        p.setOpacity(animacion.tramo(e, 0.2, 0.16))
         camino = QPainterPath()
         radio = min(18.0, caja.height() / 2)
         p.setPen(Qt.NoPen)
@@ -363,7 +501,38 @@ class Capa(QWidget):
         p.drawPath(camino)
         p.setFont(letra)
         p.setPen(QColor(COLOR_BORDE))
-        p.drawText(caja, Qt.AlignCenter, texto)
+        if escribe >= 1:
+            p.drawText(caja, Qt.AlignCenter, texto)
+        else:
+            p.drawText(caja.adjusted(RELLENO_ETIQUETA, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, visible)
+            x = caja.x() + RELLENO_ETIQUETA + medidas.horizontalAdvance(visible) + 1.6 * RADIO_PLUMA
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(COLOR_BORDE))
+            p.drawEllipse(QPointF(min(x, caja.right() - RADIO_PLUMA - 4), caja.center().y()), RADIO_PLUMA, RADIO_PLUMA)
+        p.restore()
+
+    def _dibujar_gota(self, p: QPainter) -> None:
+        """La gota celeste que sale de la píldora y vuela hasta la primera marca."""
+        if not self._animada or self._vuelo <= 0 or self.origen is None or not self.marcas:
+            return
+        avance = self.edad() / self._vuelo
+        if avance >= 1.25:
+            return
+        primera = self.marcas[0]
+        destino = primera.desde if primera.forma is Forma.FLECHA and primera.desde else primera.rect.centro
+        ox, oy = self.origen[0] - self.x(), self.origen[1] - self.y()
+        for atraso, alfa, radio in ((0.16, 60, 0.55), (0.08, 120, 0.78), (0.0, 255, 1.0)):  # la estela y la gota
+            k = animacion.ida_y_vuelta(max(0.0, min(1.0, avance - atraso)))
+            x = ox + (destino[0] - ox) * k
+            y = oy + (destino[1] - oy) * k
+            apaga = 1.0 if avance < 1 else max(0.0, 1 - (avance - 1) / 0.25)  # al llegar se funde en la marca
+            relleno, borde = QColor(COLOR_GOTA), QColor("#ffffff")
+            relleno.setAlpha(int(alfa * apaga))
+            borde.setAlpha(int(alfa * apaga))
+            p.setPen(QPen(borde, 3))
+            p.setBrush(relleno)
+            r = RADIO_GOTA * radio * (1 + 0.5 * (avance - 1) / 0.25 if avance > 1 else 1)
+            p.drawEllipse(QPointF(x, y), r, r)
 
 
 class Brillo(QWidget):
@@ -386,6 +555,14 @@ class Brillo(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_NoSystemBackground)
         self.excluido = False
+        # Movimiento: aparece y se va de a poco, y "respira" mientras el asistente piensa.
+        self.nivel = 1.0  # 0 apagado, 1 prendido del todo
+        self._meta = 1.0
+        self.respirando = False
+        self.reloj = time.monotonic
+        self._cuadro = QTimer(self)
+        self._cuadro.setInterval(animacion.CUADRO_MS)
+        self._cuadro.timeout.connect(self._avanzar)
 
     def preparar(self) -> bool:
         g = _geometria_pantalla()
@@ -398,23 +575,62 @@ class Brillo(QWidget):
     def mostrar(self, si: bool) -> None:
         if si and not self.excluido:
             return  # si saliera en las capturas, el modelo lo vería: mejor sin brillo
-        if si == self.isVisible():
+        if not animacion.activas():
+            self.nivel = self._meta = 1.0
+            if si == self.isVisible():
+                return
+            if si:
+                self._ajustar()
+                self.show()
+            else:
+                self.hide()
             return
-        if si:
-            g = _geometria_pantalla()
-            self.setGeometry(int(g.x), int(g.y), int(g.ancho), int(g.alto))
+        self._meta = 1.0 if si else 0.0
+        if si and not self.isVisible():
+            self.nivel = 0.0
+            self._ajustar()
             self.show()
-        else:
-            self.hide()
+        if self.isVisible():
+            self._cuadro.start()
 
-    def paintEvent(self, _evento) -> None:  # noqa: N802 (nombre de Qt)
+    def respirar(self, si: bool) -> None:
+        """Mientras piensa, el borde sube y baja despacio."""
+        self.respirando = si
+        if si and self.isVisible() and animacion.activas():
+            self._cuadro.start()
+
+    def _ajustar(self) -> None:
+        g = _geometria_pantalla()
+        self.setGeometry(int(g.x), int(g.y), int(g.ancho), int(g.alto))
+
+    def _avanzar(self) -> None:
+        paso = animacion.CUADRO_MS / 260  # unos 0,26 s para aparecer o irse
+        if self.nivel < self._meta:
+            self.nivel = min(self._meta, self.nivel + paso)
+        elif self.nivel > self._meta:
+            self.nivel = max(self._meta, self.nivel - paso)
+        if self.nivel <= 0 and self._meta <= 0:
+            self._cuadro.stop()
+            self.hide()
+            return
+        if self.nivel == self._meta and not self.respirando:
+            self._cuadro.stop()
+        ancho, alto, b = self.width(), self.height(), ANCHO_BRILLO
+        bordes = QRegion(0, 0, ancho, b) + QRegion(0, alto - b, ancho, b)
+        bordes += QRegion(0, 0, b, alto) + QRegion(ancho - b, 0, b, alto)
+        self.update(bordes)
+
+    def paintEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
         p = QPainter(self)
         p.setCompositionMode(QPainter.CompositionMode_Source)
-        p.fillRect(self.rect(), Qt.transparent)
+        p.fillRect(evento.rect(), Qt.transparent)
         p.setCompositionMode(QPainter.CompositionMode_SourceOver)
         ancho, alto, b = self.width(), self.height(), ANCHO_BRILLO
         fuerte, nada = QColor(COLOR_BRILLO), QColor(COLOR_BRILLO)
-        fuerte.setAlpha(120)
+        fuerza = 120 * animacion.suave(self.nivel)
+        if self.respirando and animacion.activas():
+            fuerza *= 0.55 + 0.75 * animacion.onda(self.reloj(), 2.2)
+        fuerte.setAlpha(int(min(255, fuerza)))
         nada.setAlpha(0)
         for zona, desde, hasta in (
             (QRectF(0, 0, ancho, b), QPointF(0, 0), QPointF(0, b)),
