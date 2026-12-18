@@ -11,6 +11,11 @@ Para mover un ticket, se mueve su línea a otra columna. Diseño: `docs/2026-12-
 - [T04](tickets/T04-primera-marca.md) Primera marca sobre la pantalla
 - [T20](tickets/T20-panel-del-familiar.md) Panel del familiar: cuenta, notas y contacto
 - [T22](tickets/T22-sin-cupo-o-sin-conexion.md) Sin cupo o sin conexión
+- [T03](tickets/T03-hablarle-voz-a-texto.md) Hablarle: el pedido por voz
+- [T05](tickets/T05-marcas-completas.md) Marcas completas: flecha, etiqueta y pasos numerados
+- [T06](tickets/T06-marca-exacta-por-elementos.md) Marca exacta sobre botones y campos de Windows
+- [T09](tickets/T09-abrir-programas.md) Abrir programas y pasar de uno a otro
+- [T21](tickets/T21-historial.md) Historial de pedidos y acciones
 
 ## En revisión
 
@@ -18,11 +23,10 @@ _(vacío)_
 
 ## En curso
 
-- [T03](tickets/T03-hablarle-voz-a-texto.md) Hablarle: el pedido por voz
-- [T05](tickets/T05-marcas-completas.md) Marcas completas: flecha, etiqueta y pasos numerados
-- [T06](tickets/T06-marca-exacta-por-elementos.md) Marca exacta sobre botones y campos de Windows
-- [T09](tickets/T09-abrir-programas.md) Abrir programas y pasar de uno a otro
-- [T21](tickets/T21-historial.md) Historial de pedidos y acciones
+- [T07](tickets/T07-acompanar-paso-a-paso.md) Acompañar: seguir solo hasta terminar · espera a T02, T05, T06
+- [T08](tickets/T08-si-duda-pregunta.md) Si duda, pregunta · espera a T03
+- [T10](tickets/T10-buscar-en-internet.md) Buscar en internet · espera a T09
+- [T11](tickets/T11-freno-para-mouse-boton.md) Freno: "pará", el mouse o el botón · seguridad · espera a T02, T09
 
 ## Listo para arrancar
 
@@ -32,13 +36,9 @@ _(vacío)_
 
 ### Etapa 1 · Marcar y explicar
 
-- [T07](tickets/T07-acompanar-paso-a-paso.md) Acompañar: seguir solo hasta terminar · espera a T02, T05, T06
-- [T08](tickets/T08-si-duda-pregunta.md) Si duda, pregunta · espera a T03
 
 ### Etapa 2 · Abrir y buscar
 
-- [T10](tickets/T10-buscar-en-internet.md) Buscar en internet · espera a T09
-- [T11](tickets/T11-freno-para-mouse-boton.md) Freno: "pará", el mouse o el botón · seguridad · espera a T02, T09
 
 ### Etapa 3 · Clic y escritura
 
