@@ -32,6 +32,7 @@ from gauchada.capa import Capa
 from gauchada.captura import excluir_de_capturas, sacar_captura
 from gauchada.motor import Motor, MotorClaudeCode
 from gauchada.pedido import atender_pedido
+from gauchada.elementos import leer_pantalla
 from gauchada.notas import MotorConNotas
 from gauchada.panel_familiar import conectar_al_boton
 
@@ -315,7 +316,7 @@ class Asistente:
         capturar = captura_vigilada(self.activacion, numero, capturar)
 
         def trabajar() -> None:
-            resultado = atender_pedido(pedido, motor, capturar)
+            resultado = atender_pedido(pedido, motor, capturar, leer_pantalla)
             self.avisador.respuesta.emit(numero, resultado)
 
         threading.Thread(target=trabajar, name="gauchada-pedido", daemon=True).start()

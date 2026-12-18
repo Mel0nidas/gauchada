@@ -21,6 +21,7 @@ _LISTO = re.compile(r"^listo$")
 _NUM = r"(\d+(?:[.,]\d+)?)"
 _RECUADRO = re.compile(rf'^marca\s+recuadro\s+{_NUM}\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')
 _CIRCULO = re.compile(rf'^marca\s+c[ií]rculo\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')
+_MARCA_ELEMENTO = re.compile(r'^marca\s+#\s*(\d+)(?:\s+"(.*)")?$')  # T06: sobre el elemento N
 
 
 def _numero(texto: str) -> float:
@@ -33,10 +34,12 @@ class Respuesta:
     listo: bool = False
     marcas: list[Marca] = field(default_factory=list)
     descartadas: list[str] = field(default_factory=list)
+    # T06: marcas sobre elementos de la lista, (número, etiqueta); las resuelve el pedido.
+    marcas_elemento: list[tuple[int, str]] = field(default_factory=list)
 
     @property
     def tiene_ordenes(self) -> bool:
-        return bool(self.mensajes) or bool(self.marcas) or self.listo
+        return bool(self.mensajes) or bool(self.marcas) or bool(self.marcas_elemento) or self.listo
 
 
 def interpretar(texto: str) -> Respuesta:
@@ -66,6 +69,8 @@ def interpretar(texto: str) -> Respuesta:
                 respuesta.marcas.append(Marca.circulo(x, y, radio, (m.group(4) or "").strip()))
             else:
                 respuesta.descartadas.append(linea)
+        elif m := _MARCA_ELEMENTO.match(linea):
+            respuesta.marcas_elemento.append((int(m.group(1)), (m.group(2) or "").strip()))
         else:
             respuesta.descartadas.append(linea)
     for linea in respuesta.descartadas:
