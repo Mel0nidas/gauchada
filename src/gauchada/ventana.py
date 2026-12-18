@@ -40,6 +40,7 @@ from gauchada.historial import Historial
 from gauchada.acciones import Ejecutor
 from gauchada.programas import MotorConProgramas, Programas
 from gauchada.voz_ventana import VozDelPanel
+from gauchada.conversacion import Conversacion
 
 log = logging.getLogger(__name__)
 
@@ -249,6 +250,8 @@ class Asistente:
         self._pedido_en_curso: tuple[int, str] | None = None
         self._aviso_visto = False
         self.panel.entendido.connect(self._entendio_el_aviso)
+        # T08: si el modelo pregunta, la respuesta de la persona sigue el mismo hilo.
+        self.conversacion = Conversacion()
 
     def mostrar(self) -> None:
         self.boton.show()
@@ -278,6 +281,7 @@ class Asistente:
             self._apagar(self.activacion.apagar())
             return
         self.activacion.tocar_boton()
+        self._seguir_conversacion(None)  # T08: cada activación empieza sin hilo
         self.panel.mostrar_mensaje(textos.BIENVENIDA)
         self.panel.esperando(False)
         self._ubicar()
@@ -293,6 +297,7 @@ class Asistente:
     def _apagar(self, habia_pedido: bool) -> None:
         """Deja todo apagado. Si había un pedido en curso, termina el proceso de claude."""
         self.voz.sincronizar()  # apagado: se cierra el micrófono
+        self._seguir_conversacion(None)  # T08: al apagarse se olvida la pregunta pendiente
         self.panel.hide()
         self.capa.borrar()
         self.panel.esperando(False)
@@ -355,9 +360,10 @@ class Asistente:
         self._pedido_en_curso = (numero, pedido)  # T21: para anotarlo en el historial
         motor = MotorVigilado(self.motor, self.activacion, numero)
         capturar = captura_vigilada(self.activacion, numero, capturar)
+        para_el_modelo = self.conversacion.armar(pedido)  # T08: si es una respuesta, va con el hilo
 
         def trabajar() -> None:
-            resultado = atender_pedido(pedido, motor, capturar, leer_pantalla, self.ejecutor)
+            resultado = atender_pedido(para_el_modelo, motor, capturar, leer_pantalla, self.ejecutor)
             self.avisador.respuesta.emit(numero, resultado)
 
         threading.Thread(target=trabajar, name="gauchada-pedido", daemon=True).start()
@@ -365,6 +371,7 @@ class Asistente:
     def _llego_respuesta(self, numero: int, resultado) -> None:
         if not self.activacion.llego_respuesta(numero):
             return  # la persona apagó mientras se esperaba
+        self._seguir_conversacion(resultado)
         self._anotar_en_historial(numero, resultado)
         self.voz.sincronizar()  # escuchando de nuevo: se abre el micrófono
         self.boton.mostrar_estado(self.activacion.estado)
@@ -375,6 +382,17 @@ class Asistente:
         # Que el botón y el panel queden por encima de la capa.
         self.boton.raise_()
         self.panel.raise_()
+
+    # T08: si duda, pregunta
+
+    def _seguir_conversacion(self, resultado) -> None:
+        """Con pregunta, lo próximo que diga la persona es su respuesta. Sin resultado, se olvida."""
+        if resultado is None:
+            self.conversacion.olvidar()
+        elif not self.conversacion.llego(getattr(resultado, "pregunta", None)):
+            resultado.texto = textos.NO_TE_ENTENDI_EL_PEDIDO  # ya preguntó demasiado: que lo pida de nuevo
+        espera = self.conversacion.esperando_respuesta
+        self.panel.caja.setPlaceholderText(textos.AYUDA_CAJA_RESPUESTA if espera else textos.AYUDA_CAJA)
 
     # T21: historial y aviso
 

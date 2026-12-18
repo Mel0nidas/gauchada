@@ -45,6 +45,8 @@ class Resultado:
     elementos: list[Elemento] = field(default_factory=list)
     # T09/T21: lo que hizo el asistente, en palabras y sin contenido, para el historial.
     acciones: list[str] = field(default_factory=list)
+    # T08: si el modelo dudó, la pregunta que le hizo a la persona (ya está en `texto`).
+    pregunta: str | None = None
 
 
 def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
@@ -106,15 +108,16 @@ def atender_pedido(
                 log.warning("Se descarta la marca sobre el elemento #%d: no está en la lista", numero)
                 respuesta.descartadas.append(f"marca #{numero}")
             respuesta.marcas_elemento = []
-            if not respuesta.marcas and not respuesta.mensajes:
+            if not respuesta.marcas and not respuesta.mensajes and not respuesta.pregunta:
                 return Resultado(textos.FALLA, elementos=elementos)
         if respuesta.marcas and escala is None:
             # Sin saber el tamaño de la captura no se puede ubicar la marca: mejor no dibujarla.
             log.warning("Se descartan %d marcas por no tener la escala", len(respuesta.marcas))
-            if not respuesta.mensajes:
+            if not respuesta.mensajes and not respuesta.pregunta:
                 return Resultado(textos.FALLA)
             respuesta.marcas = []
         resultado = Resultado(texto_de(respuesta, crudo), respuesta.marcas, escala, elementos)
+        resultado.pregunta = respuesta.pregunta  # T08: con pregunta, `interpretar` ya sacó las acciones
         if respuesta.acciones:
             hacer_acciones(respuesta.acciones, ejecutor, resultado)
         return resultado
