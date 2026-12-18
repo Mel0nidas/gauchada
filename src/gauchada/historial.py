@@ -203,6 +203,8 @@ class Historial:
             mensaje = getattr(resultado, "texto", "")
             if getattr(resultado, "engano", False) is True:
                 mensaje = textos.ENGANO_HISTORIAL  # T17: el aviso fijo, no lo que decía la pantalla
+            elif getattr(resultado, "confirmacion", None) is not None:
+                mensaje = textos.CONFIRMACION_HISTORIAL_PEDIDA  # T15: la pregunta puede traer el mensaje
             return self.anotar(pedido, mensaje, resumir(resultado))
         except Exception:
             log.exception("No se pudo anotar en el historial")

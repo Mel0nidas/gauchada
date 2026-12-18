@@ -12,6 +12,7 @@ coincidencia exacta; nunca se ejecuta como comando ni se le pasan argumentos.
 from __future__ import annotations
 
 import logging
+import threading  # T15
 import time
 from dataclasses import dataclass, field
 from typing import Callable
@@ -23,6 +24,7 @@ from gauchada.programas import Programa, Programas, lanzar_programa, traer_adela
 from gauchada.clic import TIPOS as TIPOS_DE_CLIC, Clicador  # T12
 from gauchada.elementos import Elemento  # T12
 from gauchada.marcas import Escala, Marca  # T12
+from gauchada import confirmacion  # T15
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +63,8 @@ class Informe:
 
     hechas: list[Ejecutada] = field(default_factory=list)
     mensaje_de_error: str | None = None  # si no es None, reemplaza al mensaje del modelo
+    # T15: una acción que necesita el Sí de la persona: quedó guardada sin hacer.
+    confirmacion: confirmacion.Pendiente | None = None
 
     @property
     def cambio_la_pantalla(self) -> bool:
@@ -86,7 +90,11 @@ class Ejecutor:
         puede_seguir: Callable[[], bool] = lambda: True,
         abrir_busqueda: Callable[[str], None] = abrir_direccion,  # T10
         clicador: Clicador | None = None,  # T12
+        leer_ventana: Callable[[], confirmacion.Ventana | None] = confirmacion.leer_ventana_de_adelante,  # T15
     ) -> None:
+        self.leer_ventana = leer_ventana  # T15: qué programa está adelante
+        self._confirmadas: set[int] = set()  # T15: cada Sí se usa una sola vez
+        self._candado_confirmadas = threading.Lock()
         self.clicador = clicador or Clicador()  # T12
         self._pantalla: tuple[list[Elemento], Escala | None] = ([], None)  # T12: la de la captura
         self._abrir_busqueda = abrir_busqueda
@@ -107,15 +115,23 @@ class Ejecutor:
         return hecha
 
     def ejecutar(
-        self, acciones: list[Accion], elementos: list[Elemento] | None = None, escala: Escala | None = None
+        self,
+        acciones: list[Accion],
+        elementos: list[Elemento] | None = None,
+        escala: Escala | None = None,
+        confirmar: dict[int, str] | None = None,  # T15
+        _confirmada: confirmacion.Pendiente | None = None,  # T15: solo desde `ejecutar_confirmada`
     ) -> Informe:
         """Hace las acciones en orden. Si una sale mal, no sigue con las demás.
 
         T12: `elementos` y `escala` son los de la captura que vio el modelo (para el clic).
+        T15: antes de cada acción se decide si necesita la confirmación de la persona; si
+        la necesita (o el modelo la pidió: `confirmar` lleva {lugar: pregunta}), no se hace:
+        queda guardada en `informe.confirmacion` y no se sigue con las demás.
         """
         self._pantalla = (list(elementos or []), escala)
         informe = Informe()
-        for accion in acciones:
+        for indice, accion in enumerate(acciones):
             if not self.puede_seguir():
                 informe.hechas.append(self._anotar(Ejecutada(accion, "frenado")))
                 informe.mensaje_de_error = textos.FRENADO
@@ -125,6 +141,12 @@ class Ejecutor:
                 informe.hechas.append(self._anotar(Ejecutada(accion, "desconocida")))
                 informe.mensaje_de_error = textos.FALLA
                 return informe
+            if not (_confirmada is not None and indice == 0 and accion is _confirmada.accion):  # T15
+                pendiente = self._confirmacion_necesaria(accion, (confirmar or {}).get(indice))
+                if pendiente is not None:
+                    informe.hechas.append(self._anotar(Ejecutada(accion, "a_confirmar", pendiente.para_historial)))
+                    informe.confirmacion = pendiente
+                    return informe
             try:
                 hecha, error = funcion(accion)
             except Exception as e:  # nunca se cae el pedido por una acción
@@ -180,3 +202,52 @@ class Ejecutor:
         elementos, escala = self._pantalla
         hecho = self.clicador.hacer(accion.tipo, accion.objetivo, elementos, escala, self.puede_seguir)
         return Ejecutada(accion, hecho.resultado, hecho.detalle, marca=hecho.marca), hecho.texto
+
+    # --- T15: confirmación ---
+
+    def _confirmacion_necesaria(self, accion: Accion, del_modelo: str | None) -> confirmacion.Pendiente | None:
+        """Si la acción espera el Sí de la persona: la pide el modelo o la exige el código."""
+        elementos, escala = self._pantalla
+        leida: list[confirmacion.Ventana | None] = []
+
+        def ventana() -> confirmacion.Ventana | None:
+            if not leida:
+                try:
+                    leida.append(self.leer_ventana())
+                except Exception:
+                    log.exception("No se pudo leer el programa de adelante")
+                    leida.append(None)
+            return leida[0]
+
+        necesidad = confirmacion.necesita(accion, elementos, escala, ventana)
+        if necesidad is None and del_modelo is None:
+            return None
+        return confirmacion.armar_pendiente(accion, del_modelo, necesidad, elementos, escala, ventana())
+
+    def ejecutar_confirmada(self, pendiente: confirmacion.Pendiente) -> Informe:
+        """Hace la acción que la persona confirmó con un Sí. Una sola vez por confirmación.
+
+        Antes comprueba que la pantalla sigue igual que cuando se preguntó (el mismo
+        programa adelante y el mismo elemento en el mismo lugar). El clic de T12, además,
+        vuelve a leer el elemento justo antes de tocar.
+        """
+        with self._candado_confirmadas:
+            if pendiente.numero in self._confirmadas:
+                log.warning("Se intentó usar dos veces la misma confirmación: no se hace")
+                return Informe([self._anotar(Ejecutada(pendiente.accion, "ya_usada"))], textos.CONFIRMACION_CAMBIO)
+            self._confirmadas.add(pendiente.numero)
+        if not self.puede_seguir():
+            return Informe([self._anotar(Ejecutada(pendiente.accion, "frenado"))], textos.FRENADO)
+        try:
+            nuevos = list(self.clicador.leer(pendiente.escala)) if pendiente.escala is not None else []
+        except Exception:
+            log.exception("No se pudieron releer los elementos antes de la acción confirmada")
+            nuevos = []
+        try:
+            ventana = self.leer_ventana()
+        except Exception:
+            log.exception("No se pudo leer el programa de adelante")
+            ventana = None
+        if not confirmacion.sigue_igual(pendiente, nuevos, ventana):
+            return Informe([self._anotar(Ejecutada(pendiente.accion, "cambio", "la pantalla cambió desde la pregunta"))], textos.CONFIRMACION_CAMBIO)
+        return self.ejecutar([pendiente.accion], list(pendiente.elementos), pendiente.escala, _confirmada=pendiente)

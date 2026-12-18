@@ -78,3 +78,38 @@ CLIC_CAMBIO = "La pantalla cambió justo antes de tocar. No toqué nada. Miro de
 CLIC_DUDA = "No estoy seguro de dónde tocar. Te lo marco para que lo toques vos."
 CLIC_NO_PUDE = "No pude tocar eso. No toqué nada."
 ETIQUETA_CLIC = {"clic": "Tocá acá", "doble": "Dos toques acá", "derecho": "Botón derecho acá"}
+
+# T15: confirmación con Sí y No antes de enviar, llamar, borrar, pagar o aceptar.
+BOTON_SI = "Sí"
+BOTON_NO = "No"
+AYUDA_CAJA_CONFIRMACION = "Tocá Sí o No, o decímelo"
+# La pregunta cuando la arma el asistente. {que}: 'el botón "Enviar"'; {en}: ' en "WhatsApp"' o nada.
+CONFIRMAR_PREGUNTA = "¿Toco {que}{en}?"
+CONFIRMAR_EN = ' en "{ventana}"'
+CONFIRMAR_LINEA = "Voy a tocar {que}."  # debajo de la pregunta del modelo: lo que va a tocar de verdad
+CONFIRMAR_LO_MARCADO = "lo que te marqué"
+CONFIRMAR_ESTO = "esto"
+CONFIRMAR_ENTER = "Enter, después de escribir"
+CONFIRMAR_TECLAS = "las teclas {teclas}"
+ETIQUETA_CONFIRMAR = "Esto"
+CONFIRMACION_HECHA = "Listo."
+CONFIRMACION_NO = "Listo, no lo hice."
+CONFIRMACION_SIN_RESPUESTA = "No me contestaste, así que no hice nada."
+CONFIRMACION_REPREGUNTA = "No te entendí. Tocá Sí o No."
+CONFIRMACION_NO_ENTENDI = "No te entendí, así que no hice nada. Si querés, pedímelo de nuevo."
+CONFIRMACION_PEDIDO_NUEVO = "No hice lo que te pregunté recién."
+CONFIRMACION_CAMBIO = "La pantalla cambió desde que te pregunté. No hice nada."
+NADA_PARA_CONFIRMAR = "Ahora no tengo nada para hacer. ¿En qué te ayudo?"
+# Para el historial: sin el contenido del mensaje.
+CONFIRMACION_HISTORIAL_PEDIDA = "Le preguntó si lo hacía, con Sí y No."
+CONFIRMACION_HISTORIAL_RESPUESTA = "Respuesta a la confirmación"
+CONFIRMACION_HISTORIAL_SI = "Contestó que sí a la confirmación"
+CONFIRMACION_HISTORIAL = {
+    "no hacer": "Contestó que no. No lo hizo.",
+    "no entendida": "No se entendió la respuesta. No lo hizo.",
+    "pedido nuevo": "Pidió otra cosa. No lo hizo.",
+    "vencida": "No contestó en un minuto. No lo hizo.",
+    "apagar": "Se apagó antes de que contestara. No lo hizo.",
+    "freno": "Frenó antes de contestar. No lo hizo.",
+    "otra": "Se cortó antes de que contestara. No lo hizo.",
+}

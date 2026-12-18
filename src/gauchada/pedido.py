@@ -51,6 +51,8 @@ class Resultado:
     engano: bool = False
     # T12: la pantalla cambió justo antes de un clic (no se tocó): hay que mirar de nuevo.
     mirar_de_nuevo: bool = False
+    # T15: una acción espera el Sí de la persona (`texto` es la pregunta). No se hizo.
+    confirmacion: object | None = None  # confirmacion.Pendiente
 
 
 def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
@@ -126,7 +128,10 @@ def atender_pedido(
         resultado = Resultado(texto_de(respuesta, crudo), respuesta.marcas, escala, elementos)
         resultado.pregunta = respuesta.pregunta  # T08: con pregunta, `interpretar` ya sacó las acciones
         if respuesta.acciones:
-            hacer_acciones(respuesta.acciones, ejecutor, resultado)
+            confirmar = None  # T15: la acción que el modelo pidió confirmar
+            if respuesta.confirmacion is not None and respuesta.confirmar_antes is not None:
+                confirmar = {respuesta.confirmar_antes: respuesta.confirmacion}
+            hacer_acciones(respuesta.acciones, ejecutor, resultado, confirmar)
         return resultado
     finally:
         shutil.rmtree(carpeta, ignore_errors=True)
@@ -154,7 +159,9 @@ def aviso_de_engano(
 # --- T09: acciones ---
 
 
-def hacer_acciones(acciones: list[Accion], ejecutor: Ejecutor | None, resultado: Resultado) -> None:
+def hacer_acciones(
+    acciones: list[Accion], ejecutor: Ejecutor | None, resultado: Resultado, confirmar: dict[int, str] | None = None
+) -> None:
     """Ejecuta las acciones en orden, en el hilo del pedido, y ajusta lo que se muestra.
 
     Si una acción sale mal, el mensaje del modelo ("Listo, te abrí...") se reemplaza por
@@ -164,8 +171,11 @@ def hacer_acciones(acciones: list[Accion], ejecutor: Ejecutor | None, resultado:
         log.warning("Llegaron %d acciones sin ejecutor: no se hace nada", len(acciones))
         resultado.texto = textos.FALLA
         return
-    informe = ejecutor.ejecutar(acciones, elementos=resultado.elementos, escala=resultado.escala)
-    resultado.acciones = [f"{e.accion.tipo} {e.accion.objetivo}: {e.resultado}" for e in informe.hechas]
+    if confirmar:
+        informe = ejecutor.ejecutar(acciones, elementos=resultado.elementos, escala=resultado.escala, confirmar=confirmar)
+    else:
+        informe = ejecutor.ejecutar(acciones, elementos=resultado.elementos, escala=resultado.escala)
+    resultado.acciones = [_para_historial(e) for e in informe.hechas]
     if informe.cambio_la_pantalla:
         resultado.marcas = []
     elif informe.marcas and resultado.escala is not None:
@@ -173,3 +183,48 @@ def hacer_acciones(acciones: list[Accion], ejecutor: Ejecutor | None, resultado:
     resultado.mirar_de_nuevo = informe.mirar_de_nuevo  # T12
     if informe.mensaje_de_error is not None:
         resultado.texto = informe.mensaje_de_error
+    if informe.confirmacion is not None:  # T15: no se hizo; se pregunta. Solo la pregunta, sin
+        # los mensajes del modelo (podrían decir "Listo, lo mandé" antes de que lo mande).
+        pendiente = informe.confirmacion
+        resultado.confirmacion = pendiente
+        resultado.texto = pendiente.pregunta
+        resultado.mirar_de_nuevo = False
+        if not informe.cambio_la_pantalla and pendiente.marca is not None and resultado.escala is not None:
+            resultado.marcas.append(pendiente.marca)
+
+
+def _para_historial(hecha) -> str:
+    """T15: lo que esperó confirmación va sin el objetivo (`escribir` puede traer el mensaje)."""
+    if hecha.resultado == "a_confirmar":
+        return f"Pidió confirmación antes de: {hecha.detalle}"
+    return f"{hecha.accion.tipo} {hecha.accion.objetivo}: {hecha.resultado}"
+
+
+# --- T15: la acción confirmada ---
+
+
+def hacer_confirmada(pendiente, ejecutor: Ejecutor | None) -> Resultado:
+    """La persona dijo que sí: se hace esa acción sola, si la pantalla sigue igual. Nunca levanta."""
+    resultado = Resultado(textos.CONFIRMACION_HECHA, escala=pendiente.escala, elementos=list(pendiente.elementos))
+    if ejecutor is None:
+        resultado.texto = textos.FALLA
+        return resultado
+    try:
+        informe = ejecutor.ejecutar_confirmada(pendiente)
+    except Exception:
+        log.exception("Falló la acción confirmada")
+        resultado.texto = textos.FALLA
+        return resultado
+    resultado.acciones = [
+        f"Confirmada: {pendiente.para_historial}: {e.resultado}" for e in informe.hechas
+    ]
+    if informe.marcas and resultado.escala is not None and not informe.cambio_la_pantalla:
+        resultado.marcas = list(informe.marcas)  # T12: el clic apagado marca el lugar
+    if informe.mirar_de_nuevo:  # la pantalla cambió justo antes del clic: no se mira solo
+        resultado.texto = textos.CONFIRMACION_CAMBIO
+    elif informe.mensaje_de_error is not None:
+        resultado.texto = informe.mensaje_de_error
+    if informe.confirmacion is not None:  # no debería pasar: la confirmada no se vuelve a preguntar
+        log.error("La acción confirmada volvió a pedir confirmación: no se hace")
+        resultado.texto = textos.FALLA
+    return resultado
