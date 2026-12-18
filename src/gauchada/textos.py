@@ -137,3 +137,22 @@ ATAJO_NO = "Esa tecla no la aprieto yo. Si hay que mandar algo, mandalo vos cuan
 ATAJO_SOLO_NAVEGADOR = "Eso lo hago solo en el navegador de internet. No toqué nada."
 ATAJO_CONTRASENA = "Ahí hay una contraseña: no toco nada."
 ATAJO_NO_PUDE = "No pude hacer eso. No toqué nada."
+
+# T18: tarea de varios pasos. La línea de en qué paso está, al lado del botón.
+TAREA_PASO = "Paso {numero}: {que}"
+TAREA_ABRIENDO = "Abriendo {nombre}…"
+TAREA_TOCANDO = "Tocando {nombre}…"
+TAREA_TOCANDO_ALGO = "Tocando…"
+TAREA_TRABAJANDO = "Haciendo el paso…"
+TAREA_HACIENDO = {
+    "buscar": "Buscando en internet…",
+    "escribir": "Escribiendo…",
+    "bajar": "Bajando…",
+    "subir": "Subiendo…",
+    "atajo": "Usando el teclado…",
+}
+TAREA_NO_INSISTO = "Probé lo mismo dos veces y no pasó nada. Paré para no insistir. Fijate cómo quedó."
+TAREA_OTRA_VENTANA = "Apareció otra ventana adelante. Paré para no tocar algo que no es."
+TAREA_TOPE = "Hice varios pasos y todavía no terminé. Fijate cómo quedó y, si querés, pedímelo de nuevo."
+TAREA_HISTORIAL = "{pedido} (paso {numero})"
+TAREA_RETOMAR = "La persona te frenó en el medio y después dijo que sigas. Puede haber tocado algo: mirá bien la pantalla."

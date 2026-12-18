@@ -48,6 +48,8 @@ from gauchada.freno import Decision as DecisionDeFreno, Freno, VigiaDelMouse, cl
 from gauchada.clic import pedido_para_reintentar  # T12
 from gauchada.confirmacion import Confirmaciones, Decision as DecisionDeConfirmacion, es_solo_si  # T15
 from gauchada.pedido import hacer_confirmada  # T15
+from gauchada import tareas  # T18
+from gauchada import plata  # T18: lee la ventana de adelante (programa, título, hwnd)
 
 log = logging.getLogger(__name__)
 
@@ -219,6 +221,14 @@ class PanelDelPedido(QWidget):
         interno.insertLayout(1, self.fila_confirmacion)
         self.confirmacion_a_la_vista: int | None = None  # el número de la pregunta que muestran los botones
 
+        # T18: en qué paso está la tarea, en una línea corta y grande. Escondida si no hay tarea.
+        self.linea_de_paso = QLabel("")
+        self.linea_de_paso.setWordWrap(True)
+        self.linea_de_paso.setTextInteractionFlags(Qt.NoTextInteraction)
+        self.linea_de_paso.setStyleSheet(f"color: {AZUL}; font-size: {LETRA_MENSAJE + 2}pt; font-weight: bold;")
+        self.linea_de_paso.hide()
+        interno.insertWidget(1, self.linea_de_paso)
+
     def _mandar(self) -> None:
         texto = self.caja.text().strip()
         if not texto:
@@ -257,6 +267,7 @@ class PanelDelPedido(QWidget):
         self.caja.setEnabled(not si)
         self.boton.setEnabled(not si)
         if not si:
+            self.mostrar_paso(None)  # T18: terminó de trabajar
             self.caja.clear()
             self.caja.setFocus()
 
@@ -267,6 +278,12 @@ class PanelDelPedido(QWidget):
         self.boton_no.setVisible(numero is not None)
         self.boton.setVisible(numero is None)  # "Mandar" se confunde con mandar el mensaje: se esconde
         self.caja.setPlaceholderText(textos.AYUDA_CAJA_CONFIRMACION if numero is not None else textos.AYUDA_CAJA)
+        self._ajustar_alto()
+
+    def mostrar_paso(self, linea: str | None) -> None:
+        """T18: la línea de en qué paso está; con None, se esconde."""
+        self.linea_de_paso.setText(linea or "")
+        self.linea_de_paso.setVisible(bool(linea))
         self._ajustar_alto()
 
     def mostrar_aviso(self, si: bool) -> None:
@@ -286,6 +303,9 @@ class _Avisador(QObject):
 
     respuesta = Signal(int, object)  # número de pedido y pedido.Resultado
     cursor = Signal(object, bool)  # T12: el cursor propio (punto físico o None, si está tocando)
+    paso = Signal(int, str)  # T18: número de pedido y la línea de en qué paso está
+    vuelta = Signal(int, object, str)  # T18: una vuelta de la tarea, para el historial
+    etiqueta = Signal(int, str)  # T18: cómo anotar en el historial la última vuelta
 
 
 class Asistente:
@@ -349,6 +369,15 @@ class Asistente:
         self.confirmaciones = Confirmaciones()
         self.panel.si.connect(lambda: self._tocar_confirmacion(True))
         self.panel.no.connect(lambda: self._tocar_confirmacion(False))
+        # T18: tareas de varios pasos. El bucle corre en el hilo del pedido (ver tareas.py).
+        self.tarea: tareas.Tarea | None = None  # la del último pedido
+        self._tarea_siguiente: tareas.Tarea | None = None
+        self._tarea_frenada: tareas.Tarea | None = None  # la retoma un "seguí"
+        self._tarea_confirmando: tuple[int, tareas.Tarea] | None = None  # la sigue un Sí
+        self.leer_ventana = lambda: plata.leer_ventana_de_adelante()  # se puede cambiar para probar
+        self.avisador.paso.connect(self._mostrar_paso)
+        self.avisador.vuelta.connect(lambda _numero, resultado, etiqueta: self.historial.anotar_resultado(etiqueta, resultado))
+        self.avisador.etiqueta.connect(lambda numero, etiqueta: self._anotar_como.__setitem__(numero, etiqueta))
 
     def mostrar(self) -> None:
         self.boton.show()
@@ -427,6 +456,8 @@ class Asistente:
     def _frenar(self, motivo: str) -> None:
         """Frena: no se hace ninguna acción más del pedido y se espera un "seguí" o un pedido nuevo."""
         self.freno.frenar(motivo)  # primero esto: el hilo del pedido ya no puede seguir
+        if self.activacion.estado is Estado.TRABAJANDO and self.tarea is not None:
+            self._tarea_frenada = self.tarea  # T18: un "seguí" la retoma con los pasos hechos
         self._cancelar_confirmacion("freno")  # T15
         self.vigilancia.stop()
         self._dejar_de_acompanar()  # T07: frenado no se mira solo
@@ -519,6 +550,7 @@ class Asistente:
                 self.acompanamiento = Acompanamiento(original)
         elif self.acompanamiento is not None:
             self._anotar_como[numero] = self.acompanamiento.para_historial()
+        self._tarea_siguiente = self._tarea_para(original, decision, seguimiento)  # T18
         self.freno.empezar(numero, original)
         self.vigilancia.start()
         self.voz.sincronizar()  # trabajando: el micrófono queda solo atento a un "pará"
@@ -565,10 +597,17 @@ class Asistente:
         motor = MotorVigilado(self.motor, self.activacion, numero)
         capturar = captura_vigilada(self.activacion, numero, capturar)
         para_el_modelo = self.conversacion.armar(pedido)  # T08: si es una respuesta, va con el hilo
+        tarea = self._tarea_siguiente or tareas.Tarea(pedido)  # T18
+        self._tarea_siguiente = None
+        self.tarea = tarea
+        partes = self._partes_de_tarea(numero, motor, capturar)
 
         def trabajar() -> None:
             self.freno.atender_hilo(numero)  # T11: las acciones de este hilo son de este pedido
-            resultado = atender_pedido(para_el_modelo, motor, capturar, leer_pantalla, self.ejecutor)
+            # T18: una o varias vueltas (mirar, pedir al modelo, actuar) hasta que haya que parar.
+            resultado, etiqueta = tareas.correr(tarea, partes, para_el_modelo)
+            if etiqueta:
+                self.avisador.etiqueta.emit(numero, etiqueta)
             self.avisador.respuesta.emit(numero, resultado)
 
         threading.Thread(target=trabajar, name="gauchada-pedido", daemon=True).start()
@@ -577,6 +616,10 @@ class Asistente:
         if not self.activacion.llego_respuesta(numero):
             return  # la persona apagó mientras se esperaba
         en_curso = self._pedido_en_curso  # T12: por si hay que mirar de nuevo
+        if self.freno.frenado and self.tarea is not None:
+            self._tarea_frenada = self.tarea  # T18: se frenó en el medio de la tarea
+        if getattr(resultado, "confirmacion", None) is not None and self.tarea is not None:
+            self._tarea_confirmando = (resultado.confirmacion.numero, self.tarea)  # T18: el Sí la sigue
         self._seguir_conversacion(resultado)
         self.vigilancia.stop()
         self.freno.terminar(numero)
@@ -691,12 +734,70 @@ class Asistente:
         self._arrancar_confirmada(numero, pendiente)
 
     def _arrancar_confirmada(self, numero: int, pendiente) -> None:
+        tarea = None  # T18: si era parte de una tarea, después del Sí se mira y se sigue
+        if self._tarea_confirmando is not None and self._tarea_confirmando[0] == pendiente.numero:
+            tarea = self._tarea_confirmando[1]
+        self._tarea_confirmando = None
+        if tarea is not None:
+            self.tarea = tarea
+            motor = MotorVigilado(self.motor, self.activacion, numero)
+            partes = self._partes_de_tarea(numero, motor, None)
+
         def trabajar() -> None:
             self.freno.atender_hilo(numero)  # T11: el freno deja actuar solo a este hilo
-            resultado = hacer_confirmada(pendiente, self.ejecutor)
+            etiqueta = None
+            if tarea is None:
+                resultado = hacer_confirmada(pendiente, self.ejecutor)
+            else:
+                resultado, etiqueta = tareas.seguir_tras_confirmar(tarea, partes, pendiente, hacer_confirmada)
+            if etiqueta:
+                self.avisador.etiqueta.emit(numero, etiqueta)
             self.avisador.respuesta.emit(numero, resultado)
 
         threading.Thread(target=trabajar, name="gauchada-confirmada", daemon=True).start()
+
+    # T18: tareas de varios pasos
+
+    def _tarea_para(self, original: str, decision, seguimiento: bool) -> tareas.Tarea:
+        """La tarea de un pedido que arranca: nueva, o la de antes si es un "seguí" o la
+        respuesta a una pregunta que se hizo en el medio de una tarea."""
+        frenada, self._tarea_frenada = self._tarea_frenada, None
+        if decision is DecisionDeFreno.SEGUIR and frenada is not None:
+            frenada.retomar(textos.TAREA_RETOMAR)
+            return frenada
+        anterior = self.tarea
+        if not seguimiento and self.conversacion.esperando_respuesta and anterior is not None and anterior.pasos:
+            anterior.pedido = f"{anterior.pedido} (después aclaró: {original})"
+            anterior.retomar("")
+            return anterior
+        if self.acompanamiento is not None:
+            return tareas.Tarea(self.acompanamiento.pedido)
+        return tareas.Tarea(original)
+
+    def _partes_de_tarea(self, numero: int, motor, capturar) -> tareas.Partes:
+        """Lo de verdad para el bucle. La primera captura es la de siempre; las demás, nuevas."""
+        primera = [capturar] if capturar is not None else []
+
+        def capturar_vuelta(destino: Path) -> Path:
+            if primera:
+                return primera.pop()(destino)
+            return captura_vigilada(self.activacion, numero, sacar_captura)(destino)
+
+        return tareas.Partes(
+            atender=lambda texto, motor_, ejecutor: atender_pedido(texto, motor_, capturar_vuelta, leer_pantalla, ejecutor),
+            motor=motor,
+            ejecutor=self.ejecutor,
+            muestra=self.muestra,
+            leer_ventana=self.leer_ventana,
+            puede_seguir=self.freno.puede_seguir,
+            al_paso=lambda linea: self.avisador.paso.emit(numero, linea),
+            al_terminar_vuelta=lambda resultado, etiqueta: self.avisador.vuelta.emit(numero, resultado, etiqueta),
+        )
+
+    def _mostrar_paso(self, numero: int, linea: str) -> None:
+        if self.activacion.vigente(numero):
+            self.panel.mostrar_paso(linea)
+            self._ubicar()
 
     # T12: la pantalla cambió justo antes de un clic
 
