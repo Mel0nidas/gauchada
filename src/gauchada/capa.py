@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QFont,
     QFontMetricsF,
     QGuiApplication,
+    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
@@ -51,20 +52,23 @@ from gauchada.marcas import (
 
 log = logging.getLogger(__name__)
 
-# Alto contraste: núcleo amarillo con borde negro, se ve sobre fondo claro y oscuro.
-COLOR_MARCA = "#ffd400"
-COLOR_BORDE = "#111111"
-TRAZO = 8  # píxeles lógicos
-TRAZO_BORDE = 14
+# Como Skydive: trazo blanco con contorno oscuro fino, se ve sobre fondo claro y oscuro.
+COLOR_MARCA = "#ffffff"
+COLOR_BORDE = "#0d0d0d"
+TRAZO = 7  # píxeles lógicos
+TRAZO_BORDE = 12
 AIRE = 8  # margen alrededor de lo marcado, para no taparlo
 LETRA_ETIQUETA = 22  # puntos
-RELLENO_ETIQUETA = 10
+RELLENO_ETIQUETA = 16
 LETRA_PASO = 26  # puntos: el número del paso, bien grande
 LARGO_PUNTA = 38  # la punta de la flecha
 ANCHO_PUNTA = 36
 SONDEO_MS = 30  # cada cuánto se mira el botón del mouse mientras hay marcas
 # T12: el cursor del asistente. Grande y de otro color que las marcas y que el mouse de Windows.
-COLOR_CURSOR = "#e6007e"
+COLOR_CURSOR = "#0d0d0d"  # un punto negro con aro blanco
+RADIO_CURSOR = 13
+COLOR_BRILLO = "#3b9dff"  # el borde celeste de la pantalla mientras el asistente está activo
+ANCHO_BRILLO = 34
 ESCALA_CURSOR = 1.6
 # La flecha, con la punta en (0, 0), en píxeles lógicos antes de agrandarla.
 FLECHA_CURSOR = ((0, 0), (0, 34), (9, 26), (15, 40), (22, 37), (16, 24), (27, 24))
@@ -285,26 +289,21 @@ class Capa(QWidget):
         if punto is None:
             return
         margen = RADIO_TOQUE + 12
-        lado = 45 * ESCALA_CURSOR + 2 * margen
+        lado = 2 * margen
         self.update(int(punto[0] - margen), int(punto[1] - margen), int(lado), int(lado))
 
     def _dibujar_cursor(self, p: QPainter, x: float, y: float) -> None:
         if self.tocando:
-            for color, ancho in ((COLOR_BORDE, 10), (COLOR_CURSOR, 5)):
+            for color, ancho in ((COLOR_BORDE, 9), ("#ffffff", 5)):
                 p.setPen(QPen(QColor(color), ancho))
                 p.setBrush(Qt.NoBrush)
                 p.drawEllipse(QPointF(x, y), RADIO_TOQUE, RADIO_TOQUE)
-        flecha = QPolygonF([QPointF(x + a * ESCALA_CURSOR, y + b * ESCALA_CURSOR) for a, b in FLECHA_CURSOR])
-        lapiz = QPen(QColor(COLOR_BORDE), 7)
-        lapiz.setJoinStyle(Qt.RoundJoin)
-        p.setPen(lapiz)
+        p.setPen(QPen(QColor(0, 0, 0, 70), 9))  # halo oscuro, para fondos claros
         p.setBrush(Qt.NoBrush)
-        p.drawPolygon(flecha)
-        lapiz = QPen(QColor("#ffffff"), 3)
-        lapiz.setJoinStyle(Qt.RoundJoin)
-        p.setPen(lapiz)
+        p.drawEllipse(QPointF(x, y), RADIO_CURSOR, RADIO_CURSOR)
+        p.setPen(QPen(QColor("#ffffff"), 5))
         p.setBrush(QColor(COLOR_CURSOR))
-        p.drawPolygon(flecha)
+        p.drawEllipse(QPointF(x, y), RADIO_CURSOR, RADIO_CURSOR)
 
     def _dibujar_flecha(self, p: QPainter, marca: MarcaEnPantalla, lienzo: Rect):
         """Palo con borde negro y punta llena. Devuelve dónde va la etiqueta: junto a la cola."""
@@ -330,11 +329,11 @@ class Capa(QWidget):
         self._dibujar_forma(p, Forma.CIRCULO, anillo)
         cx, cy = insignia_de_paso(anillo, RADIO_INSIGNIA + 2, lienzo)
         r = RADIO_INSIGNIA
-        p.setPen(QPen(QColor(COLOR_BORDE), 4))
-        p.setBrush(QColor(COLOR_MARCA))
+        p.setPen(QPen(QColor(COLOR_MARCA), 4))
+        p.setBrush(QColor(COLOR_BORDE))
         p.drawEllipse(QPointF(cx, cy), r, r)
         p.setFont(QFont("Segoe UI", LETRA_PASO, QFont.Bold))
-        p.setPen(QColor(COLOR_BORDE))
+        p.setPen(QColor(COLOR_MARCA))
         p.drawText(QRectF(cx - r, cy - r, 2 * r, 2 * r), Qt.AlignCenter, str(marca.numero))
         insignia = Rect(cx - r - 2, cy - r - 2, 2 * r + 4, 2 * r + 4)
         return unir(agrandar(anillo, TRAZO_BORDE / 2), insignia)
@@ -354,13 +353,80 @@ class Capa(QWidget):
     def _dibujar_caja_de_etiqueta(self, p: QPainter, texto: str, lugar: Rect, letra: QFont) -> None:
         caja = QRectF(lugar.x, lugar.y, lugar.ancho, lugar.alto)
         camino = QPainterPath()
-        camino.addRoundedRect(caja, 8, 8)
-        p.setPen(QPen(QColor(COLOR_BORDE), 3))
+        radio = min(18.0, caja.height() / 2)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 45))  # sombra
+        p.drawRoundedRect(caja.adjusted(-2, 1, 2, 5), radio + 2, radio + 2)
+        camino.addRoundedRect(caja, radio, radio)
+        p.setPen(QPen(QColor(0, 0, 0, 90), 1.5))
         p.setBrush(QColor(COLOR_MARCA))
         p.drawPath(camino)
         p.setFont(letra)
         p.setPen(QColor(COLOR_BORDE))
         p.drawText(caja, Qt.AlignCenter, texto)
+
+
+class Brillo(QWidget):
+    """Un borde celeste suave en toda la pantalla mientras el asistente está activo (como Skydive).
+
+    Deja pasar los clics y no sale en las capturas. Es solo un aviso de "estoy prendido".
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            None,
+            Qt.FramelessWindowHint
+            | Qt.WindowStaysOnTopHint
+            | Qt.Tool
+            | Qt.WindowTransparentForInput
+            | Qt.WindowDoesNotAcceptFocus,
+        )
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        self.excluido = False
+
+    def preparar(self) -> bool:
+        g = _geometria_pantalla()
+        self.setGeometry(int(g.x), int(g.y), int(g.ancho), int(g.alto))
+        hwnd = int(self.winId())
+        _dejar_pasar_clics(hwnd)
+        self.excluido = excluir_de_capturas(hwnd)
+        return self.excluido
+
+    def mostrar(self, si: bool) -> None:
+        if si and not self.excluido:
+            return  # si saliera en las capturas, el modelo lo vería: mejor sin brillo
+        if si == self.isVisible():
+            return
+        if si:
+            g = _geometria_pantalla()
+            self.setGeometry(int(g.x), int(g.y), int(g.ancho), int(g.alto))
+            self.show()
+        else:
+            self.hide()
+
+    def paintEvent(self, _evento) -> None:  # noqa: N802 (nombre de Qt)
+        p = QPainter(self)
+        p.setCompositionMode(QPainter.CompositionMode_Source)
+        p.fillRect(self.rect(), Qt.transparent)
+        p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        ancho, alto, b = self.width(), self.height(), ANCHO_BRILLO
+        fuerte, nada = QColor(COLOR_BRILLO), QColor(COLOR_BRILLO)
+        fuerte.setAlpha(120)
+        nada.setAlpha(0)
+        for zona, desde, hasta in (
+            (QRectF(0, 0, ancho, b), QPointF(0, 0), QPointF(0, b)),
+            (QRectF(0, alto - b, ancho, b), QPointF(0, alto), QPointF(0, alto - b)),
+            (QRectF(0, 0, b, alto), QPointF(0, 0), QPointF(b, 0)),
+            (QRectF(ancho - b, 0, b, alto), QPointF(ancho, 0), QPointF(ancho - b, 0)),
+        ):
+            degrade = QLinearGradient(desde, hasta)
+            degrade.setColorAt(0, fuerte)
+            degrade.setColorAt(1, nada)
+            p.fillRect(zona, degrade)
+        p.end()
 
 
 _VK_LBUTTON = 0x01
