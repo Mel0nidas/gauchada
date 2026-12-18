@@ -12,6 +12,7 @@ import signal
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
@@ -41,6 +42,7 @@ from gauchada.acciones import Ejecutor
 from gauchada.programas import MotorConProgramas, Programas
 from gauchada.voz_ventana import VozDelPanel
 from gauchada.conversacion import Conversacion
+from gauchada.acompanar import CADA_CUANTO, Acompanamiento, Decision, Vigia, muestra_de_pantalla
 
 log = logging.getLogger(__name__)
 
@@ -252,6 +254,16 @@ class Asistente:
         self.panel.entendido.connect(self._entendio_el_aviso)
         # T08: si el modelo pregunta, la respuesta de la persona sigue el mismo hilo.
         self.conversacion = Conversacion()
+        # T07: acompañar paso a paso. Mientras hay marcas, se mira si la pantalla cambió.
+        self.acompanamiento: Acompanamiento | None = None
+        self.vigia: Vigia | None = None
+        self._anotar_como: dict[int, str] = {}  # pedidos de seguimiento: cómo van al historial
+        self.muestra = muestra_de_pantalla  # se puede cambiar para probar
+        self.ahora = time.monotonic
+        self.mirador = QTimer()
+        self.mirador.setInterval(int(CADA_CUANTO * 1000))
+        self.mirador.timeout.connect(self._mirar_si_cambio)
+        self.capa.tocada.connect(self._toco_la_marca)
 
     def mostrar(self) -> None:
         self.boton.show()
@@ -296,6 +308,7 @@ class Asistente:
 
     def _apagar(self, habia_pedido: bool) -> None:
         """Deja todo apagado. Si había un pedido en curso, termina el proceso de claude."""
+        self._dejar_de_acompanar()  # T07
         self.voz.sincronizar()  # apagado: se cierra el micrófono
         self._seguir_conversacion(None)  # T08: al apagarse se olvida la pregunta pendiente
         self.panel.hide()
@@ -313,10 +326,20 @@ class Asistente:
             log.info("Pasó el minuto sin uso: se apaga")
             self._apagar(False)
 
-    def _mandar_pedido(self, pedido: str) -> None:
+    def _mandar_pedido(self, pedido: str, seguimiento: bool = False) -> None:
         numero = self.activacion.empezar_pedido()
         if numero is None:
             return  # apagado o ya trabajando: no se manda nada
+        # T07: un pedido nuevo de la persona empieza un acompañamiento nuevo.
+        self._dejar_de_mirar()
+        if not seguimiento:
+            # Si está contestando una pregunta, el acompañamiento conserva el pedido original.
+            if self.conversacion.esperando_respuesta and self.conversacion.pedido:
+                self.acompanamiento = Acompanamiento(f"{self.conversacion.pedido} (después aclaró: {pedido})")
+            else:
+                self.acompanamiento = Acompanamiento(pedido)
+        elif self.acompanamiento is not None:
+            self._anotar_como[numero] = self.acompanamiento.para_historial()
         self.voz.sincronizar()  # trabajando: se cierra el micrófono
         self.boton.mostrar_estado(self.activacion.estado)
         self.capa.borrar()
@@ -382,6 +405,7 @@ class Asistente:
         # Que el botón y el panel queden por encima de la capa.
         self.boton.raise_()
         self.panel.raise_()
+        self._acompanar(resultado)  # T07
 
     # T08: si duda, pregunta
 
@@ -400,7 +424,8 @@ class Asistente:
         if self._pedido_en_curso is None or self._pedido_en_curso[0] != numero:
             log.warning("Respuesta sin pedido conocido: no se anota en el historial")
             return
-        self.historial.anotar_resultado(self._pedido_en_curso[1], resultado)  # nunca levanta
+        pedido = self._anotar_como.pop(numero, self._pedido_en_curso[1])  # T07: los de seguimiento
+        self.historial.anotar_resultado(pedido, resultado)  # nunca levanta
         self._pedido_en_curso = None
 
     def _avisar_historial_si_falta(self) -> None:
@@ -417,6 +442,64 @@ class Asistente:
         self.panel.mostrar_aviso(False)
         self.voz.empezo_activacion()
         self._ubicar()
+
+
+    # T07: acompañar paso a paso
+
+    def _acompanar(self, resultado) -> None:
+        """Después de mostrar una respuesta: si dejó marcas, se queda mirando; si no, terminó."""
+        if self.acompanamiento is None:
+            return
+        decision = self.acompanamiento.anotar(resultado)
+        if self.conversacion.esperando_respuesta:
+            return  # hay una pregunta pendiente: se espera la respuesta de la persona, no se mira solo
+        if decision is Decision.SEGUIR and self.capa.marcas:
+            self._empezar_a_mirar()
+            return
+        if decision is Decision.TOPE:
+            self.panel.mostrar_mensaje(f"{resultado.texto}\n\n{textos.ACOMPANAR_TOPE}")
+            self._ubicar()
+        self.acompanamiento = None
+
+    def _empezar_a_mirar(self) -> None:
+        try:
+            base = self.muestra()
+        except Exception:
+            log.exception("No se pudo mirar la pantalla para acompañar; se deja de acompañar")
+            self.acompanamiento = None
+            return
+        self.vigia = Vigia(base, self.ahora())
+        self.mirador.start()
+
+    def _toco_la_marca(self) -> None:
+        if self.vigia is not None:
+            self.vigia.toco_la_marca(self.ahora())
+
+    def _mirar_si_cambio(self) -> None:
+        if self.vigia is None or self.activacion.estado is not Estado.ESCUCHANDO:
+            self._dejar_de_mirar()
+            return
+        try:
+            muestra = self.muestra()
+        except Exception:
+            log.exception("No se pudo sacar la muestra de la pantalla")
+            return
+        if not self.vigia.ver(muestra, self.ahora()):
+            return
+        toco = self.vigia.toco
+        self._dejar_de_mirar()
+        if self.acompanamiento is not None:
+            log.info("La pantalla cambió (tocó lo marcado: %s): se mira de nuevo", toco)
+            self._mandar_pedido(self.acompanamiento.pedido_de_seguimiento(toco), seguimiento=True)
+
+    def _dejar_de_mirar(self) -> None:
+        self.mirador.stop()
+        self.vigia = None
+
+    def _dejar_de_acompanar(self) -> None:
+        self._dejar_de_mirar()
+        self.acompanamiento = None
+        self._anotar_como.clear()
 
 
 def _preparar_registro() -> None:

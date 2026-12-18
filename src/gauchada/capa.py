@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import sys
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QCursor,
@@ -110,6 +110,8 @@ def _geometria_pantalla() -> Rect:
 
 
 class Capa(QWidget):
+    tocada = Signal()  # T07: la persona tocó una marca (hizo el paso)
+
     def __init__(self) -> None:
         super().__init__(
             None,
@@ -202,6 +204,7 @@ class Capa(QWidget):
             self.update()
         else:
             self.borrar()
+        self.tocada.emit()
         return True
 
     def paintEvent(self, _evento) -> None:  # noqa: N802 (nombre de Qt)

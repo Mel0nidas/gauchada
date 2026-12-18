@@ -54,3 +54,6 @@ VOZ_FALLA = "Ahora no puedo oírte. Escribilo acá abajo."
 # T08: si duda, pregunta.
 AYUDA_CAJA_RESPUESTA = "Escribí tu respuesta"
 NO_TE_ENTENDI_EL_PEDIDO = "No te entendí bien. ¿Me lo pedís de otra forma?"
+
+# T07: acompañar paso a paso. Se llegó al tope de pasos.
+ACOMPANAR_TOPE = "Hasta acá te acompañé. Si necesitás más ayuda, pedímela de nuevo."
