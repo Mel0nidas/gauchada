@@ -50,8 +50,15 @@ class Motor(Protocol):
     def responder(self, pedido: str, ruta_captura: Path) -> str: ...
 
 
+PARA_MAYORES = "Sos Gauchada, un asistente que ayuda a una persona mayor a la que le cuesta la computadora."
+PARA_TODOS = "Sos Gauchada, un asistente que ayuda a una persona a usar su computadora."
+
+
 def leer_instrucciones() -> str:
-    return resources.files("gauchada").joinpath("instrucciones.txt").read_text(encoding="utf-8")
+    texto = resources.files("gauchada").joinpath("instrucciones.txt").read_text(encoding="utf-8")
+    from gauchada import estilo
+
+    return texto if estilo.modo_mayores() else texto.replace(PARA_MAYORES, PARA_TODOS, 1)
 
 
 def armar_pedido(pedido: str, ruta_captura: Path) -> str:

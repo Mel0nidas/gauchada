@@ -26,6 +26,7 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QRadialGradient,
     QRegion,
 )
 from PySide6.QtWidgets import (
@@ -39,7 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gauchada import animacion, textos
+from gauchada import animacion, estilo, textos
 from gauchada.activacion import Activacion, Estado, MotorVigilado, captura_vigilada
 from gauchada.capa import Brillo, Capa
 from gauchada.captura import excluir_de_capturas, sacar_captura
@@ -93,6 +94,7 @@ ANCHO_PILDORA = 330  # la píldora en reposo
 ANCHO_MAXIMO = 680  # hasta dónde se estira para mostrar lo que dijo la persona
 ALTO_PILDORA = 68
 ANCHO_BOTON = ANCHO_MAXIMO + 2 * SOMBRA  # la ventana tiene el ancho máximo; la píldora se estira adentro
+IZQUIERDA_TEXTO = 66  # el texto empieza después de la esfera
 DICHO_A_LA_VISTA = 2.4  # segundos que la píldora muestra lo que dijo la persona antes de "Pensando"
 ALTO_BOTON = ALTO_PILDORA + 2 * SOMBRA
 _ASPECTO = {
@@ -132,7 +134,9 @@ class BotonDeLlamada(QWidget):
         super().__init__(None, _BANDERAS_ENCIMA | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setFixedSize(ANCHO_BOTON, ALTO_BOTON)
+        self.e = estilo.actual()
+        self.k = self.e.escala_pildora  # todo se dibuja en "píxeles de diseño" y se escala
+        self.setFixedSize(round(ANCHO_BOTON * self.k), round(ALTO_BOTON * self.k))
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Tocame si necesitás ayuda")
         self.estado = Estado.APAGADO
@@ -162,12 +166,12 @@ class BotonDeLlamada(QWidget):
 
     def _ancho_meta(self) -> float:
         activo = self.estado is not Estado.APAGADO
-        justo = 28 + QFontMetricsF(self._letra).horizontalAdvance(self.texto()) + (150 if activo else 84)
+        justo = IZQUIERDA_TEXTO + QFontMetricsF(self._letra).horizontalAdvance(self.texto()) + (150 if activo else 84)
         return float(max(ANCHO_PILDORA, min(ANCHO_MAXIMO, justo)))
 
     def caja(self) -> QRectF:
-        """Dónde está la píldora dentro de la ventana."""
-        return QRectF((self.width() - self._ancho) / 2, SOMBRA, self._ancho, ALTO_PILDORA)
+        """Dónde está la píldora, en píxeles de diseño."""
+        return QRectF((self.width() / self.k - self._ancho) / 2, SOMBRA, self._ancho, ALTO_PILDORA)
 
     def _avanzar(self) -> None:
         meta = self._ancho_meta()
@@ -187,6 +191,7 @@ class BotonDeLlamada(QWidget):
         desde_estado = ahora - self._estado_desde if vivo else 10.0
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        p.scale(self.k, self.k)
         caja = self.caja()
         radio = ALTO_PILDORA / 2
         activo = self.estado is not Estado.APAGADO
@@ -220,10 +225,11 @@ class BotonDeLlamada(QWidget):
             banda.setColorAt(1, QColor(255, 255, 255, 0))
             p.fillRect(QRectF(x - 70, caja.top(), 140, caja.height()), banda)
             p.restore()
-        # El texto, a la izquierda: el estado, o lo que dijo la persona.
+        self._dibujar_esfera(p, caja.left() + 36, caja.center().y(), ahora if vivo else None)
+        # El texto: el estado, o lo que dijo la persona.
         texto = self.texto()
         medidas = QFontMetricsF(self._letra)
-        lugar = caja.adjusted(28, 0, -(150 if activo else 66), 0)
+        lugar = caja.adjusted(IZQUIERDA_TEXTO, 0, -(150 if activo else 66), 0)
         tinta = QColor(NEGRO)
         if vivo:
             tinta.setAlphaF(max(0.0, min(1.0, animacion.tramo(desde_estado, 0.0, 0.22))))
@@ -261,6 +267,35 @@ class BotonDeLlamada(QWidget):
             p.setBrush(QColor(BLANCO))
             p.drawRoundedRect(QRectF(-8, -8, 16, 16), 3, 3)
             p.restore()
+
+    def _dibujar_esfera(self, p: QPainter, cx: float, cy: float, ahora: float | None) -> None:
+        """La esfera de Gauchada: celeste a violeta. Late mientras escucha y gira un arco mientras piensa."""
+        r = 16.0
+        if ahora is not None and self.estado is Estado.ESCUCHANDO:
+            r += 2.2 * animacion.onda(ahora, 1.6)
+        if self.estado is Estado.APAGADO:
+            r = 14.0
+        halo = QRadialGradient(QPointF(cx, cy), r + 9)
+        halo.setColorAt(0.55, QColor(99, 102, 241, 70 if self.estado is not Estado.APAGADO else 30))
+        halo.setColorAt(1, QColor(99, 102, 241, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(halo)
+        p.drawEllipse(QPointF(cx, cy), r + 9, r + 9)
+        cuerpo = QRadialGradient(QPointF(cx - r * 0.35, cy - r * 0.4), r * 1.7)
+        cuerpo.setColorAt(0, QColor("#a5d8ff"))
+        cuerpo.setColorAt(0.45, QColor("#3b82f6"))
+        cuerpo.setColorAt(1, QColor("#7c3aed"))
+        p.setBrush(cuerpo)
+        p.drawEllipse(QPointF(cx, cy), r, r)
+        p.setBrush(QColor(255, 255, 255, 150))  # el reflejo
+        p.drawEllipse(QPointF(cx - r * 0.32, cy - r * 0.38), r * 0.26, r * 0.2)
+        if ahora is not None and self.estado is Estado.TRABAJANDO:
+            lapiz = QPen(QColor("#ffffff"), 3)
+            lapiz.setCapStyle(Qt.RoundCap)
+            p.setPen(lapiz)
+            p.setBrush(Qt.NoBrush)
+            giro = int(-((ahora % 1.1) / 1.1) * 360 * 16)
+            p.drawArc(QRectF(cx - r + 5, cy - r + 5, 2 * r - 10, 2 * r - 10), giro, 110 * 16)
 
     def _dibujar_microfono(self, p: QPainter, cx: float, cy: float) -> None:
         lapiz = QPen(QColor(NEGRO), 2.6)
@@ -306,7 +341,10 @@ class PanelDelPedido(QWidget):
     def __init__(self) -> None:
         super().__init__(None, _BANDERAS_ENCIMA)
         self.setAttribute(Qt.WA_TranslucentBackground)  # esquinas redondas de verdad y lugar para la sombra
-        self.setFixedWidth(560 + 2 * SOMBRA)
+        self.e = e = estilo.actual()
+        alto_caja = 56 if e.mayores else 36
+        redondo = alto_caja // 2 - 1  # la caja y el botón, bien redondos
+        self.setFixedWidth(e.ancho_panel + 2 * SOMBRA)
         # Movimiento: desde cuándo está apareciendo la burbuja y descubriéndose el mensaje.
         self._aparece_desde: float | None = None
         self._descubre_desde: float | None = None
@@ -315,13 +353,13 @@ class PanelDelPedido(QWidget):
         self._cuadro.timeout.connect(self._avanzar)
         self.setStyleSheet(
             f"""
-            QWidget#panel {{ background: {BLANCO}; border: 1px solid #d5dbe5; border-radius: {RADIO_PANEL}px; }}
-            QLabel {{ color: {NEGRO}; font-size: {LETRA_MENSAJE}pt; background: transparent; border: none; }}
-            QLineEdit {{ color: {NEGRO}; background: {CELESTE_CAJA}; font-size: {LETRA_CAJA}pt;
-                         border: 2px solid {VIDRIO_BORDE}; border-radius: 26px; padding: 8px 20px; }}
-            QLineEdit:focus {{ border: 2px solid {AZUL}; }}
-            QPushButton {{ color: {BLANCO}; background: {NEGRO}; font-size: {LETRA_CAJA}pt; font-weight: bold;
-                           border: none; border-radius: 26px; padding: 10px 26px; }}
+            QWidget#panel {{ background: {BLANCO}; border: 1px solid #d5dbe5; border-radius: {e.radio_panel}px; }}
+            QLabel {{ color: {NEGRO}; font-size: {e.letra_mensaje}pt; background: transparent; border: none; }}
+            QLineEdit {{ color: {NEGRO}; background: {CELESTE_CAJA}; font-size: {e.letra_caja}pt;
+                         border: {2 if e.mayores else 1}px solid {VIDRIO_BORDE}; border-radius: {redondo}px; padding: 0px {20 if e.mayores else 14}px; }}
+            QLineEdit:focus {{ border: {2 if e.mayores else 1}px solid {AZUL}; }}
+            QPushButton {{ color: {BLANCO}; background: {NEGRO}; font-size: {e.letra_caja}pt; font-weight: {'bold' if e.mayores else '600'};
+                           border: none; border-radius: {redondo}px; padding: 0px {26 if e.mayores else 18}px; }}
             QPushButton:disabled {{ background: #9aa3b2; }}
             """
         )
@@ -351,13 +389,15 @@ class PanelDelPedido(QWidget):
         self.boton.setCursor(Qt.PointingHandCursor)
         self.boton.clicked.connect(self._mandar)
 
+        self.caja.setFixedHeight(alto_caja)
+        self.boton.setFixedHeight(alto_caja)
         fila = QHBoxLayout()
         fila.addWidget(self.caja, 1)
         fila.addWidget(self.boton)
 
         interno = QVBoxLayout(fondo)
-        interno.setContentsMargins(26, 24, 26, 24)
-        interno.setSpacing(16)
+        interno.setContentsMargins(e.margen_panel[0], e.margen_panel[1], e.margen_panel[0], e.margen_panel[1])
+        interno.setSpacing(16 if e.mayores else 12)
         interno.addWidget(self.mensaje)
         interno.addLayout(fila)
 
@@ -365,23 +405,29 @@ class PanelDelPedido(QWidget):
         self.boton_entendido = QPushButton(textos.BOTON_ENTENDIDO)
         self.boton_entendido.setCursor(Qt.PointingHandCursor)
         self.boton_entendido.clicked.connect(self.entendido.emit)
+        self.boton_entendido.setFixedHeight(alto_caja)
         self.boton_entendido.hide()
         interno.addWidget(self.boton_entendido)
 
         # T15: la confirmación. Dos botones grandes, Sí y No, escondidos salvo cuando se pregunta.
         self.boton_si = QPushButton(textos.BOTON_SI)
         self.boton_no = QPushButton(textos.BOTON_NO)
-        for boton, color, senal in ((self.boton_si, VERDE, self.si), (self.boton_no, ROJO, self.no)):
+        # En el modo para mayores, Sí verde y No rojo, enormes. En el estándar, Sí lleno y No en gris.
+        if e.mayores:
+            colores = ((self.boton_si, VERDE, BLANCO, self.si), (self.boton_no, ROJO, BLANCO, self.no))
+        else:
+            colores = ((self.boton_si, NEGRO, BLANCO, self.si), (self.boton_no, "#e9edf3", NEGRO, self.no))
+        for boton, color, tinta, senal in colores:
             boton.setCursor(Qt.PointingHandCursor)
-            boton.setMinimumHeight(88)
+            boton.setMinimumHeight(e.alto_si_no)
             boton.setStyleSheet(
-                f"QPushButton {{ color: {BLANCO}; background: {color}; font-size: 30pt; font-weight: bold;"
-                f" border: none; border-radius: 44px; padding: 8px 24px; }}"
+                f"QPushButton {{ color: {tinta}; background: {color}; font-size: {e.letra_si_no}pt; font-weight: bold;"
+                f" border: none; border-radius: {e.alto_si_no // 2}px; padding: 4px 24px; }}"
             )
             boton.clicked.connect(senal.emit)
             boton.hide()
         self.fila_confirmacion = QHBoxLayout()
-        self.fila_confirmacion.setSpacing(24)
+        self.fila_confirmacion.setSpacing(24 if e.mayores else 10)
         self.fila_confirmacion.addWidget(self.boton_si, 1)
         self.fila_confirmacion.addWidget(self.boton_no, 1)
         interno.insertLayout(1, self.fila_confirmacion)
@@ -391,7 +437,9 @@ class PanelDelPedido(QWidget):
         self.linea_de_paso = QLabel("")
         self.linea_de_paso.setWordWrap(True)
         self.linea_de_paso.setTextInteractionFlags(Qt.NoTextInteraction)
-        self.linea_de_paso.setStyleSheet(f"color: {AZUL}; font-size: {LETRA_MENSAJE + 2}pt; font-weight: bold;")
+        self.linea_de_paso.setStyleSheet(
+            f"color: {AZUL}; font-size: {e.letra_mensaje + (2 if e.mayores else 0)}pt; font-weight: bold;"
+        )
         self.linea_de_paso.hide()
         interno.insertWidget(1, self.linea_de_paso)
 
@@ -475,8 +523,8 @@ class PanelDelPedido(QWidget):
         """T17: el aviso de engaño se ve distinto: borde rojo grueso, fondo amarillo y letra en negrita."""
         self.con_aviso_de_engano = si
         self.fondo.setStyleSheet(
-            f"QWidget#panel {{ background: {AMARILLO_CLARO}; border: 8px solid {ROJO}; border-radius: {RADIO_PANEL}px; }}"
-            f"QLabel {{ color: {NEGRO}; font-size: {LETRA_MENSAJE + 2}pt; font-weight: bold; }}"
+            f"QWidget#panel {{ background: {AMARILLO_CLARO}; border: {8 if self.e.mayores else 4}px solid {ROJO}; border-radius: {self.e.radio_panel}px; }}"
+            f"QLabel {{ color: {NEGRO}; font-size: {self.e.letra_mensaje + 2}pt; font-weight: bold; }}"
             if si
             else ""
         )
@@ -628,12 +676,13 @@ class Asistente:
         """Como Skydive: la píldora arriba al centro y la burbuja justo debajo."""
         zona = QGuiApplication.primaryScreen().availableGeometry()
         x = zona.center().x() - self.boton.width() // 2
-        y = zona.top() + MARGEN - SOMBRA
+        y = zona.top() + (MARGEN if self.boton.e.mayores else 12) - round(SOMBRA * self.boton.k)
         self.boton.move(x, y)
         # La gota que vuela hasta las marcas sale del borde de abajo de la píldora.
-        self.capa.origen = (zona.center().x(), y + SOMBRA + ALTO_PILDORA)
+        k = self.boton.k
+        self.capa.origen = (zona.center().x(), y + (SOMBRA + ALTO_PILDORA) * k)
         self.panel.adjustSize()
-        self.panel.move(QPoint(zona.center().x() - self.panel.width() // 2, y + self.boton.height() - SOMBRA))
+        self.panel.move(QPoint(zona.center().x() - self.panel.width() // 2, y + self.boton.height() - SOMBRA - (0 if self.boton.e.mayores else 4)))
 
     def _tocar_boton(self) -> None:
         if self.activacion.activa:

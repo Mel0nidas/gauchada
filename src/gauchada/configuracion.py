@@ -30,6 +30,8 @@ class Configuracion:
     aviso_historial_visto: bool = False  # T21: la persona asistida ya leyó el aviso del historial
     # T16: bancos, billeteras y pagos que agrega el familiar (uno por renglón; ver plata.py).
     sitios_de_plata: str = ""
+    # Opción: letra y botones grandes, pensado para personas mayores (ver estilo.py).
+    modo_mayores: bool = False
 
     def recortada(self) -> "Configuracion":
         """Copia con cada campo limpio y dentro de su largo máximo."""
@@ -39,6 +41,7 @@ class Configuracion:
             telefono_familiar=" ".join(self.telefono_familiar.split())[:LARGO_MAXIMO_TELEFONO],
             aviso_historial_visto=self.aviso_historial_visto is True,
             sitios_de_plata=self.sitios_de_plata.strip()[:LARGO_MAXIMO_SITIOS],  # T16
+            modo_mayores=self.modo_mayores is True,
         )
 
 
@@ -68,6 +71,7 @@ def cargar(ruta: Path | None = None) -> Configuracion:
         valor = datos.get(campo, "")
         valores[campo] = valor if isinstance(valor, str) else ""
     valores["aviso_historial_visto"] = datos.get("aviso_historial_visto") is True
+    valores["modo_mayores"] = datos.get("modo_mayores") is True
     return Configuracion(**valores).recortada()
 
 

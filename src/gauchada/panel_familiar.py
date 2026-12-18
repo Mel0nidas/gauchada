@@ -16,6 +16,7 @@ from typing import Callable
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QApplication,
     QFormLayout,
     QGroupBox,
@@ -165,6 +166,15 @@ class PanelDelFamiliar(QWidget):
         capa_familiar.addRow("Nombre:", self.nombre)
         capa_familiar.addRow("Teléfono:", self.telefono)
 
+        # Aspecto: el modo para personas mayores es una opción.
+        self.modo_mayores = QCheckBox("Modo para personas mayores: letra y botones grandes")
+        nota_aspecto = QLabel("Se aplica al volver a abrir Gauchada.")
+        nota_aspecto.setStyleSheet("color: #666;")
+        caja_aspecto = QGroupBox("Aspecto")
+        capa_aspecto = QVBoxLayout(caja_aspecto)
+        capa_aspecto.addWidget(self.modo_mayores)
+        capa_aspecto.addWidget(nota_aspecto)
+
         # Botones de abajo
         self.aviso_guardado = QLabel()
         self.boton_guardar = QPushButton("Guardar")
@@ -182,6 +192,7 @@ class PanelDelFamiliar(QWidget):
         ajustes = QWidget()
         capa_ajustes = QVBoxLayout(ajustes)
         capa_ajustes.addWidget(caja_estado)
+        capa_ajustes.addWidget(caja_aspecto)
         capa_ajustes.addWidget(caja_notas, 1)
         capa_ajustes.addWidget(caja_familiar)
         capa_ajustes.addWidget(self._caja_sitios_de_plata())  # T16
@@ -207,6 +218,7 @@ class PanelDelFamiliar(QWidget):
         self.nombre.setText(datos.nombre_familiar)
         self.telefono.setText(datos.telefono_familiar)
         self.sitios_de_plata.setPlainText(datos.sitios_de_plata)  # T16
+        self.modo_mayores.setChecked(datos.modo_mayores)
         self.aviso_guardado.clear()
         self._contar()
 
@@ -223,6 +235,7 @@ class PanelDelFamiliar(QWidget):
             telefono_familiar=self.telefono.text(),
             aviso_historial_visto=configuracion.aviso_historial_visto(self._ruta),
             sitios_de_plata=self.sitios_de_plata.toPlainText(),  # T16
+            modo_mayores=self.modo_mayores.isChecked(),
         )
         recortadas = len(pedida.notas.strip()) > LARGO_MAXIMO_NOTAS
         try:
@@ -341,7 +354,11 @@ class ConexionDelPanel:
 
     def __init__(self, boton: QWidget, panel: PanelDelFamiliar | None = None) -> None:
         self.panel = panel or PanelDelFamiliar()
-        self.gesto = GestoDelFamiliar(boton)
+        # En el modo para personas mayores las opciones quedan escondidas detrás de un gesto largo;
+        # en el estándar, un clic derecho sobre la píldora las abre.
+        from gauchada import estilo
+
+        self.gesto = GestoDelFamiliar(boton, DURACION_GESTO_MS if estilo.modo_mayores() else 0)
         self.gesto.cumplido.connect(self.abrir)
 
     def abrir(self) -> None:

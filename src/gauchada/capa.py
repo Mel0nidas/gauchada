@@ -30,7 +30,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
-from gauchada import animacion
+from gauchada import animacion, estilo
 from gauchada.captura import excluir_de_capturas
 from gauchada.marcas import (
     Escala,
@@ -72,6 +72,7 @@ COLOR_CURSOR = "#0d0d0d"  # un punto negro con aro blanco
 RADIO_CURSOR = 13
 COLOR_BRILLO = "#3b9dff"  # el borde celeste de la pantalla mientras el asistente está activo
 ANCHO_BRILLO = 34
+COLORES_BRILLO = ("#3b9dff", "#8b5cf6", "#ec4899", "#8b5cf6")  # el aspecto estándar
 ESCALA_CURSOR = 1.6
 # La flecha, con la punta en (0, 0), en píxeles lógicos antes de agrandarla.
 FLECHA_CURSOR = ((0, 0), (0, 34), (9, 26), (15, 40), (22, 37), (16, 24), (27, 24))
@@ -152,6 +153,7 @@ class Capa(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_NoSystemBackground)
+        self.e = estilo.actual()
         self.marcas: list[MarcaEnPantalla] = []
         self.cursor: tuple[float, float] | None = None  # T12: punta del cursor propio, en la ventana
         self.tocando = False  # T12: dibujar el anillo del toque
@@ -233,7 +235,7 @@ class Capa(QWidget):
             return
         # Ya está todo dibujado: solo se repinta alrededor de cada marca, para el latido.
         zona = QRegion()
-        margen = LATIDO_CRECE + TRAZO_BORDE + 8
+        margen = LATIDO_CRECE + self.e.trazo_borde + 8
         for marca in self.marcas:
             r = agrandar(marca.rect, margen)
             zona += QRegion(int(r.x), int(r.y), int(r.ancho) + 1, int(r.alto) + 1)
@@ -315,8 +317,8 @@ class Capa(QWidget):
         p.setCompositionMode(QPainter.CompositionMode_SourceOver)
         lienzo = Rect(0, 0, self.width(), self.height())
         # Que el trazo entero quede dentro de la pantalla, aunque lo marcado esté en el borde.
-        adentro = agrandar(lienzo, -TRAZO_BORDE / 2)
-        letra = QFont("Segoe UI", LETRA_ETIQUETA, QFont.Bold)
+        adentro = agrandar(lienzo, -self.e.trazo_borde / 2)
+        letra = QFont("Segoe UI", self.e.letra_etiqueta, QFont.Bold)
         medidas = QFontMetricsF(letra)
         textos: list[str] = []
         pedidos: list[PedidoDeEtiqueta] = []
@@ -333,14 +335,14 @@ class Capa(QWidget):
                 if e > 0:
                     self._dibujar_latido(p, marca.forma, zona, e)
                     self._dibujar_forma(p, marca.forma, zona, animacion.suave(animacion.tramo(e, 0, TRAZADO)))
-                zona_etiqueta, lejos_de = agrandar(zona, TRAZO_BORDE / 2), None
+                zona_etiqueta, lejos_de = agrandar(zona, self.e.trazo_borde / 2), None
             if marca.etiqueta:
                 edades.append(e)
                 texto = medidas.elidedText(
-                    marca.etiqueta, Qt.ElideRight, max(50.0, lienzo.ancho - 4 * RELLENO_ETIQUETA)
+                    marca.etiqueta, Qt.ElideRight, max(50.0, lienzo.ancho - 4 * self.e.relleno_etiqueta)
                 )
-                ancho = medidas.horizontalAdvance(texto) + 2 * RELLENO_ETIQUETA
-                alto = medidas.height() + RELLENO_ETIQUETA
+                ancho = medidas.horizontalAdvance(texto) + 2 * self.e.relleno_etiqueta
+                alto = medidas.height() + self.e.relleno_etiqueta
                 textos.append(texto)
                 pedidos.append(PedidoDeEtiqueta(zona_etiqueta, ancho, alto, lejos_de))
         # Las etiquetas van al final, encima de todo, ubicadas juntas para que no se pisen.
@@ -380,14 +382,14 @@ class Capa(QWidget):
         hasta = marca.rect.centro
         desde = marca.desde or hasta
         base, izquierda, derecha = cabeza_de_flecha(desde, hasta, LARGO_PUNTA, ANCHO_PUNTA)
-        r = TRAZO_BORDE / 2
+        r = self.e.trazo_borde / 2
         zona = Rect(desde[0] - r, desde[1] - r, 2 * r, 2 * r)
         if e <= 0:
             return zona, hasta
         largo = animacion.suave(animacion.tramo(e, 0, 0.34))
         punta = animacion.rebote(animacion.tramo(e, 0.28, 0.24))
         fin = (desde[0] + (base[0] - desde[0]) * largo, desde[1] + (base[1] - desde[1]) * largo)
-        for color, ancho in ((COLOR_BORDE, TRAZO_BORDE), (COLOR_MARCA, TRAZO)):
+        for color, ancho in ((COLOR_BORDE, self.e.trazo_borde), (COLOR_MARCA, self.e.trazo)):
             lapiz = QPen(QColor(color), ancho)
             lapiz.setCapStyle(Qt.RoundCap)
             p.setPen(lapiz)
@@ -412,7 +414,7 @@ class Capa(QWidget):
         cx, cy = insignia_de_paso(anillo, RADIO_INSIGNIA + 2, lienzo)
         r = RADIO_INSIGNIA
         insignia = Rect(cx - r - 2, cy - r - 2, 2 * r + 4, 2 * r + 4)
-        zona = unir(agrandar(anillo, TRAZO_BORDE / 2), insignia)
+        zona = unir(agrandar(anillo, self.e.trazo_borde / 2), insignia)
         if e <= 0:
             return zona
         self._dibujar_latido(p, Forma.CIRCULO, anillo, e)
@@ -425,7 +427,7 @@ class Capa(QWidget):
             p.setPen(QPen(QColor(COLOR_MARCA), 4))
             p.setBrush(QColor(COLOR_BORDE))
             p.drawEllipse(QPointF(0, 0), r, r)
-            p.setFont(QFont("Segoe UI", LETRA_PASO, QFont.Bold))
+            p.setFont(QFont("Segoe UI", self.e.letra_paso, QFont.Bold))
             p.setPen(QColor(COLOR_MARCA))
             p.drawText(QRectF(-r, -r, 2 * r, 2 * r), Qt.AlignCenter, str(marca.numero))
             p.restore()
@@ -442,7 +444,7 @@ class Capa(QWidget):
             camino.addRoundedRect(caja, 6, 6)
         largo = camino.length()
         p.setBrush(Qt.NoBrush)
-        for color, ancho in ((COLOR_BORDE, TRAZO_BORDE), (COLOR_MARCA, TRAZO)):
+        for color, ancho in ((COLOR_BORDE, self.e.trazo_borde), (COLOR_MARCA, self.e.trazo)):
             lapiz = QPen(QColor(color), ancho)
             lapiz.setJoinStyle(Qt.RoundJoin)
             if avance < 1:
@@ -485,7 +487,7 @@ class Capa(QWidget):
         visible = texto if escribe >= 1 else texto[: int(len(texto) * escribe)]
         ancho = lugar.ancho
         if escribe < 1:  # la burbuja crece con lo escrito
-            ancho = min(lugar.ancho, 2 * RELLENO_ETIQUETA + medidas.horizontalAdvance(visible) + 3 * RADIO_PLUMA)
+            ancho = min(lugar.ancho, 2 * self.e.relleno_etiqueta + medidas.horizontalAdvance(visible) + 3 * RADIO_PLUMA)
             ancho = max(ancho, lugar.alto)
         caja = QRectF(lugar.x, lugar.y, ancho, lugar.alto)
         p.save()
@@ -504,8 +506,8 @@ class Capa(QWidget):
         if escribe >= 1:
             p.drawText(caja, Qt.AlignCenter, texto)
         else:
-            p.drawText(caja.adjusted(RELLENO_ETIQUETA, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, visible)
-            x = caja.x() + RELLENO_ETIQUETA + medidas.horizontalAdvance(visible) + 1.6 * RADIO_PLUMA
+            p.drawText(caja.adjusted(self.e.relleno_etiqueta, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, visible)
+            x = caja.x() + self.e.relleno_etiqueta + medidas.horizontalAdvance(visible) + 1.6 * RADIO_PLUMA
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(COLOR_BORDE))
             p.drawEllipse(QPointF(min(x, caja.right() - RADIO_PLUMA - 4), caja.center().y()), RADIO_PLUMA, RADIO_PLUMA)
@@ -558,7 +560,8 @@ class Brillo(QWidget):
         # Movimiento: aparece y se va de a poco, y "respira" mientras el asistente piensa.
         self.nivel = 1.0  # 0 apagado, 1 prendido del todo
         self._meta = 1.0
-        self.respirando = False
+        self.respirando = False  # pensando: late más rápido
+        self.varios_colores = not estilo.actual().mayores
         self.reloj = time.monotonic
         self._cuadro = QTimer(self)
         self._cuadro.setInterval(animacion.CUADRO_MS)
@@ -613,35 +616,64 @@ class Brillo(QWidget):
             self._cuadro.stop()
             self.hide()
             return
-        if self.nivel == self._meta and not self.respirando:
-            self._cuadro.stop()
-        ancho, alto, b = self.width(), self.height(), ANCHO_BRILLO
+        ancho, alto, b = self.width(), self.height(), int(ANCHO_BRILLO * 1.4)
         bordes = QRegion(0, 0, ancho, b) + QRegion(0, alto - b, ancho, b)
         bordes += QRegion(0, 0, b, alto) + QRegion(ancho - b, 0, b, alto)
         self.update(bordes)
 
     def paintEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
+        """El borde late todo el tiempo que el asistente está prendido; más rápido mientras piensa.
+
+        En el aspecto estándar los colores (celeste, violeta, rosa) dan la vuelta a la pantalla.
+        """
         p = QPainter(self)
         p.setCompositionMode(QPainter.CompositionMode_Source)
         p.fillRect(evento.rect(), Qt.transparent)
         p.setCompositionMode(QPainter.CompositionMode_SourceOver)
-        ancho, alto, b = self.width(), self.height(), ANCHO_BRILLO
-        fuerte, nada = QColor(COLOR_BRILLO), QColor(COLOR_BRILLO)
-        fuerza = 120 * animacion.suave(self.nivel)
-        if self.respirando and animacion.activas():
-            fuerza *= 0.55 + 0.75 * animacion.onda(self.reloj(), 2.2)
-        fuerte.setAlpha(int(min(255, fuerza)))
-        nada.setAlpha(0)
-        for zona, desde, hasta in (
-            (QRectF(0, 0, ancho, b), QPointF(0, 0), QPointF(0, b)),
-            (QRectF(0, alto - b, ancho, b), QPointF(0, alto), QPointF(0, alto - b)),
-            (QRectF(0, 0, b, alto), QPointF(0, 0), QPointF(b, 0)),
-            (QRectF(ancho - b, 0, b, alto), QPointF(ancho, 0), QPointF(ancho - b, 0)),
-        ):
+        p.setRenderHint(QPainter.Antialiasing, False)
+        ancho, alto = self.width(), self.height()
+        vivo = animacion.activas()
+        ahora = self.reloj() if vivo else 0.0
+        fuerza = 130 * animacion.suave(self.nivel)
+        b = float(ANCHO_BRILLO)
+        if vivo:
+            pulso = animacion.onda(ahora, 1.1 if self.respirando else 2.4)
+            fuerza *= 0.5 + 0.85 * pulso
+            b *= 0.85 + 0.45 * pulso
+        fuerza = int(max(0, min(255, fuerza)))
+        colores = COLORES_BRILLO if self.varios_colores else (COLOR_BRILLO,)
+        vuelta = 2 * (ancho + alto)
+        corrido = (ahora / 9.0) % 1.0 if vivo else 0.0
+
+        def color_en(recorrido: float) -> QColor:
+            lugar = ((recorrido / vuelta + corrido) % 1.0) * len(colores)
+            i = int(lugar) % len(colores)
+            uno, otro, k = QColor(colores[i]), QColor(colores[(i + 1) % len(colores)]), lugar - int(lugar)
+            return QColor(
+                int(uno.red() + (otro.red() - uno.red()) * k),
+                int(uno.green() + (otro.green() - uno.green()) * k),
+                int(uno.blue() + (otro.blue() - uno.blue()) * k),
+            )
+
+        def tira(zona: QRectF, desde: QPointF, hasta: QPointF, recorrido: float) -> None:
+            fuerte = color_en(recorrido)
+            nada = QColor(fuerte)
+            fuerte.setAlpha(fuerza)
+            nada.setAlpha(0)
             degrade = QLinearGradient(desde, hasta)
             degrade.setColorAt(0, fuerte)
             degrade.setColorAt(1, nada)
             p.fillRect(zona, degrade)
+
+        # Tiras angostas, con bordes en píxeles enteros para que no se vean las uniones.
+        tramos = 96 if len(colores) > 1 else 1
+        for i in range(tramos):
+            x, x2 = round(i * ancho / tramos), round((i + 1) * ancho / tramos)
+            y, y2 = round(i * alto / tramos), round((i + 1) * alto / tramos)
+            tira(QRectF(x, 0, x2 - x, b), QPointF(0, 0), QPointF(0, b), x)  # arriba
+            tira(QRectF(ancho - b, y, b, y2 - y), QPointF(ancho, 0), QPointF(ancho - b, 0), ancho + y)  # derecha
+            tira(QRectF(ancho - x2, alto - b, x2 - x, b), QPointF(0, alto), QPointF(0, alto - b), ancho + alto + x)
+            tira(QRectF(0, alto - y2, b, y2 - y), QPointF(0, 0), QPointF(b, 0), 2 * ancho + alto + y)  # izquierda
         p.end()
 
 
