@@ -11,3 +11,9 @@ SIN_INTERNET = "No me puedo conectar a internet. Fijate que el wifi ande y prob�
 DEMORA = "Estoy tardando demasiado. Probá de nuevo en un ratito."
 FALLA = "Ahora no puedo ayudarte. Probá de nuevo en un ratito. Si sigue sin andar, llamá a tu familiar."
 SIN_CAPTURA = "No pude mirar tu pantalla. Probá de nuevo."
+
+# Sin sesión de Claude o sin cupo. {familiar} es el nombre del familiar o "tu familiar".
+SIN_SESION = "Todavía no puedo ayudarte: me falta que me conecten. Llamá a {familiar} para que lo arregle."
+SIN_CUPO_HOY = "Por hoy no puedo ayudarte más."
+SIN_CUPO_POR_AHORA = "Por ahora no puedo ayudarte más."
+SIN_CUPO = "Vuelvo {cuando}. Si es urgente, llamá a {familiar}."
