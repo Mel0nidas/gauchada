@@ -11,3 +11,6 @@ SIN_INTERNET = "No me puedo conectar a internet. Fijate que el wifi ande y prob�
 DEMORA = "Estoy tardando demasiado. Probá de nuevo en un ratito."
 FALLA = "Ahora no puedo ayudarte. Probá de nuevo en un ratito. Si sigue sin andar, llamá a tu familiar."
 SIN_CAPTURA = "No pude mirar tu pantalla. Probá de nuevo."
+
+# T04: cuando Claude solo marca, sin mensaje.
+MIRA_LA_MARCA = "Mirá lo que te marqué en la pantalla."

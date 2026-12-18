@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from gauchada import textos
+from gauchada.capa import Capa
 from gauchada.captura import excluir_de_capturas, sacar_captura
 from gauchada.motor import Motor, MotorClaudeCode
 from gauchada.pedido import atender_pedido
@@ -162,7 +163,7 @@ class PanelDelPedido(QWidget):
 class _Avisador(QObject):
     """Lleva la respuesta del hilo de trabajo a la ventana."""
 
-    respuesta = Signal(int, str)
+    respuesta = Signal(int, object)  # número de pedido y pedido.Resultado
 
 
 class Asistente:
@@ -170,6 +171,7 @@ class Asistente:
         self.motor = motor
         self.boton = BotonDeLlamada()
         self.panel = PanelDelPedido()
+        self.capa = Capa()
         self.avisador = _Avisador()
         self.avisador.respuesta.connect(self._llego_respuesta)
         self.boton.tocado.connect(self._tocar_boton)
@@ -188,6 +190,8 @@ class Asistente:
         )
         if not self.excluidas:
             log.warning("No se pudo excluir las ventanas de las capturas; se van a esconder al capturar.")
+        # Las marcas se borran antes de cada captura; además se pide excluir la capa.
+        self.capa.preparar()
         self._ubicar()
 
     def _ubicar(self) -> None:
@@ -201,6 +205,7 @@ class Asistente:
     def _tocar_boton(self) -> None:
         if self.panel.isVisible():
             self.panel.hide()
+            self.capa.borrar()
             self.boton.marcar_activo(False)
             # Si había un pedido en curso, su respuesta se descarta al llegar.
             self.numero_de_pedido += 1
@@ -222,6 +227,7 @@ class Asistente:
         self.trabajando = True
         self.numero_de_pedido += 1
         numero = self.numero_de_pedido
+        self.capa.borrar()
         self.panel.esperando(True)
         self.panel.mostrar_mensaje(textos.TRABAJANDO)
         self._ubicar()
@@ -257,18 +263,22 @@ class Asistente:
 
     def _arrancar_hilo(self, numero: int, pedido: str, capturar) -> None:
         def trabajar() -> None:
-            texto = atender_pedido(pedido, self.motor, capturar)
-            self.avisador.respuesta.emit(numero, texto)
+            resultado = atender_pedido(pedido, self.motor, capturar)
+            self.avisador.respuesta.emit(numero, resultado)
 
         threading.Thread(target=trabajar, name="gauchada-pedido", daemon=True).start()
 
-    def _llego_respuesta(self, numero: int, texto: str) -> None:
+    def _llego_respuesta(self, numero: int, resultado) -> None:
         if numero != self.numero_de_pedido:
             return  # la persona cerró el panel mientras se esperaba
         self.trabajando = False
         self.panel.esperando(False)
-        self.panel.mostrar_mensaje(texto)
+        self.panel.mostrar_mensaje(resultado.texto)
         self._ubicar()
+        self.capa.mostrar_marcas(resultado.marcas, resultado.escala)
+        # Que el botón y el panel queden por encima de la capa.
+        self.boton.raise_()
+        self.panel.raise_()
 
 
 def _preparar_registro() -> None:
