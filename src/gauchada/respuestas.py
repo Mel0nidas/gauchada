@@ -34,6 +34,10 @@ _PREGUNTA = re.compile(r'^pregunta\s+"(.*)"$')  # T08
 _ENGANO = re.compile(r"^enga(?:ñ|n)o(?!\w)(.*)$", re.IGNORECASE)
 # T12: clic, doble o derecho sobre el elemento N de la lista o sobre X Y de la captura.
 _CLIC = re.compile(rf"^(clic|doble|derecho)\s+(?:#\s*(\d+)|{_NUM}\s+{_NUM})$")
+# T13: escribir en el elemento N, bajar o subir un poco, y un atajo (la lista la decide escribir.py).
+_ESCRIBIR = re.compile(r'^escribir\s+#\s*(\d+)\s+"(.*)"$')
+_DESPLAZAR = re.compile(r"^(bajar|subir)$")
+_ATAJO = re.compile(r'^atajo\s+"(.*)"$')
 
 
 def _numero(texto: str) -> float:
@@ -114,6 +118,21 @@ def interpretar(texto: str) -> Respuesta:
             # T12: un solo clic por respuesta: después del clic la pantalla ya es otra.
             if not any(a.tipo in ("clic", "doble", "derecho") for a in respuesta.acciones):
                 respuesta.acciones.append(Accion(m.group(1), objetivo))
+            else:
+                respuesta.descartadas.append(linea)
+        elif m := _ESCRIBIR.match(linea):  # T13: uno por respuesta; el texto no puede venir vacío
+            if m.group(2).strip() and not any(a.tipo == "escribir" for a in respuesta.acciones):
+                respuesta.acciones.append(Accion("escribir", f"#{m.group(1)}", m.group(2)))
+            else:
+                respuesta.descartadas.append(f"escribir #{m.group(1)} (repetido o vacío)")
+        elif m := _DESPLAZAR.match(linea):  # T13: uno por respuesta
+            if not any(a.tipo in ("bajar", "subir") for a in respuesta.acciones):
+                respuesta.acciones.append(Accion(m.group(1), ""))
+            else:
+                respuesta.descartadas.append(linea)
+        elif m := _ATAJO.match(linea):  # T13: uno por respuesta; si no está en la lista, lo rechaza el ejecutor
+            if m.group(1).strip() and not any(a.tipo == "atajo" for a in respuesta.acciones):
+                respuesta.acciones.append(Accion("atajo", m.group(1).strip()))
             else:
                 respuesta.descartadas.append(linea)
         elif (m := _PREGUNTA.match(linea)) and m.group(1).strip() and respuesta.pregunta is None:

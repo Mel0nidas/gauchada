@@ -78,3 +78,20 @@ CLIC_CAMBIO = "La pantalla cambió justo antes de tocar. No toqué nada. Miro de
 CLIC_DUDA = "No estoy seguro de dónde tocar. Te lo marco para que lo toques vos."
 CLIC_NO_PUDE = "No pude tocar eso. No toqué nada."
 ETIQUETA_CLIC = {"clic": "Tocá acá", "doble": "Dos toques acá", "derecho": "Botón derecho acá"}
+
+# T13: escribir, desplazarse y atajos. Cuando no lo hace, lo dice y (si puede) marca el campo.
+ETIQUETA_ESCRIBIR = "Escribí acá"
+ESCRIBIR_APAGADO = "Eso todavía no lo puedo escribir yo. Te marco dónde va. Escribí: {texto}"
+ESCRIBIR_CONTRASENA = "Ahí va una contraseña: eso no lo escribo yo. Te lo marco."
+ESCRIBIR_DUDA = "Ahí no se puede escribir. Te marco lo que encontré."
+ESCRIBIR_NO_PUDE = "No pude escribir eso. No escribí nada."
+ESCRIBIR_CORTADO = "Paré de escribir porque cambió la pantalla. Fijate cómo quedó."
+ESCRIBIR_MUY_LARGO = "Es mucho para escribir de una vez. Pedímelo de a partes."
+BAJAR_APAGADO = "Eso todavía no lo puedo hacer yo. Para bajar, girá la ruedita del mouse hacia vos."
+SUBIR_APAGADO = "Eso todavía no lo puedo hacer yo. Para subir, girá la ruedita del mouse hacia adelante."
+DESPLAZAR_NO_PUDE = "No pude mover la pantalla. No toqué nada."
+ATAJO_APAGADO = "Eso todavía no lo puedo hacer yo. Para {nombre}, apretá juntas las teclas {teclas}."
+ATAJO_NO = "Esa tecla no la aprieto yo. Si hay que mandar algo, mandalo vos cuando estés seguro."
+ATAJO_SOLO_NAVEGADOR = "Eso lo hago solo en el navegador de internet. No toqué nada."
+ATAJO_CONTRASENA = "Ahí hay una contraseña: no toco nada."
+ATAJO_NO_PUDE = "No pude hacer eso. No toqué nada."
