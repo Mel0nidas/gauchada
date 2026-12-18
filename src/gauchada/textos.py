@@ -47,3 +47,7 @@ SIN_MICROFONO = "No encuentro el micrófono. Escribilo acá abajo."
 VOZ_CARGANDO = "En un ratito te puedo oír. Mientras, escribilo acá abajo."
 VOZ_SIN_MODELO = "Todavía no puedo oírte. Escribilo acá abajo."
 VOZ_FALLA = "Ahora no puedo oírte. Escribilo acá abajo."
+
+# T08: si duda, pregunta.
+AYUDA_CAJA_RESPUESTA = "Escribí tu respuesta"
+NO_TE_ENTENDI_EL_PEDIDO = "No te entendí bien. ¿Me lo pedís de otra forma?"

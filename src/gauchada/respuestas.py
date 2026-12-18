@@ -27,6 +27,7 @@ _MARCA_ELEMENTO = re.compile(r'^marca\s+#\s*(\d+)(?:\s+"(.*)")?$')  # T06: sobre
 _FLECHA = re.compile(rf'^marca\s+flecha\s+{_NUM}\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')  # T05
 _PASO = re.compile(rf'^marca\s+paso\s+(\d{{1,2}})\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')  # T05
 _ABRIR = re.compile(r'^abrir\s+"(.*)"$')  # T09
+_PREGUNTA = re.compile(r'^pregunta\s+"(.*)"$')  # T08
 
 
 def _numero(texto: str) -> float:
@@ -42,10 +43,11 @@ class Respuesta:
     # T06: marcas sobre elementos de la lista, (número, etiqueta); las resuelve el pedido.
     marcas_elemento: list[tuple[int, str]] = field(default_factory=list)
     acciones: list[Accion] = field(default_factory=list)  # T09: en orden, las ejecuta acciones.Ejecutor
+    pregunta: str | None = None  # T08: si duda, pregunta; con pregunta no se hace ninguna acción
 
     @property
     def tiene_ordenes(self) -> bool:
-        return bool(self.mensajes) or bool(self.marcas) or bool(self.marcas_elemento) or self.listo or bool(self.acciones)
+        return bool(self.mensajes) or bool(self.marcas) or bool(self.marcas_elemento) or self.listo or bool(self.acciones) or bool(self.pregunta)
 
 
 def interpretar(texto: str) -> Respuesta:
@@ -93,12 +95,24 @@ def interpretar(texto: str) -> Respuesta:
                 respuesta.acciones.append(Accion("abrir", objetivo))
             else:
                 respuesta.descartadas.append(linea)
+        elif (m := _PREGUNTA.match(linea)) and m.group(1).strip() and respuesta.pregunta is None:
+            respuesta.pregunta = m.group(1).strip()
         else:
             respuesta.descartadas.append(linea)
+    _sin_acciones_si_pregunta(respuesta)
     for linea in respuesta.descartadas:
         log.warning("Línea descartada de la respuesta: %r", linea)
     _acotar_marcas(respuesta)
     return respuesta
+
+
+def _sin_acciones_si_pregunta(respuesta: Respuesta) -> None:
+    """T08: si el modelo duda y pregunta, en esa respuesta no se hace nada; se espera."""
+    if respuesta.pregunta is None or not respuesta.acciones:
+        return
+    for accion in respuesta.acciones:
+        respuesta.descartadas.append(f"{accion.tipo} {accion.objetivo!r} (vino con una pregunta)")
+    respuesta.acciones = []
 
 
 def _acotar_marcas(respuesta: Respuesta) -> None:
@@ -126,6 +140,8 @@ def texto_para_mostrar(texto: str) -> str:
 
 def texto_de(respuesta: Respuesta, texto: str) -> str:
     """Como `texto_para_mostrar`, con la respuesta ya interpretada."""
+    if respuesta.pregunta:  # T08: la pregunta va al final, después de los mensajes
+        return "\n".join([*respuesta.mensajes, respuesta.pregunta])
     if respuesta.mensajes:
         return "\n".join(respuesta.mensajes)
     if respuesta.marcas:
