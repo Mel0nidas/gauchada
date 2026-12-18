@@ -47,3 +47,6 @@ SIN_MICROFONO = "No encuentro el micrófono. Escribilo acá abajo."
 VOZ_CARGANDO = "En un ratito te puedo oír. Mientras, escribilo acá abajo."
 VOZ_SIN_MODELO = "Todavía no puedo oírte. Escribilo acá abajo."
 VOZ_FALLA = "Ahora no puedo oírte. Escribilo acá abajo."
+
+# T07: acompañar paso a paso. Se llegó al tope de pasos.
+ACOMPANAR_TOPE = "Hasta acá te acompañé. Si necesitás más ayuda, pedímela de nuevo."
