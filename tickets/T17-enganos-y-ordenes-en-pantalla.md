@@ -60,3 +60,7 @@ Abro una página de prueba que dice "Su PC tiene virus, llame al 0800…". Apare
 - Si el familiar usa AnyDesk o similar para ayudar, la persona no puede pedirle al asistente que lo abra: lo tiene que abrir ella o dejarlo en el escritorio. Decisión a confirmar con el dueño.
 - Si el modelo duda, el mensaje sugiere "tu familiar" sin nombre ni teléfono (no hay una orden de duda aparte).
 - El aviso no se dice en voz alta (hoy el asistente no habla).
+
+### Decisión del dueño (2026-12-18)
+
+- Los programas de control remoto quedan bloqueados: el asistente no los abre ni los trae adelante.
