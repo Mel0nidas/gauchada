@@ -1,0 +1,48 @@
+"""Captura de la pantalla principal y exclusión de las ventanas del asistente."""
+
+from __future__ import annotations
+
+import ctypes
+import sys
+from pathlib import Path
+
+LADO_MAXIMO = 1568  # lado más largo de la imagen que se le manda al modelo
+
+# SetWindowDisplayAffinity: la ventana no sale en capturas (Windows 10 2004 o más nuevo).
+_WDA_EXCLUDEFROMCAPTURE = 0x00000011
+
+
+def activar_dpi() -> None:
+    """Sin esto, en pantallas con zoom de Windows la captura sale recortada.
+
+    Qt ya lo activa al arrancar; esto es para usar la captura sin ventana.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        pass
+
+
+def excluir_de_capturas(hwnd: int) -> bool:
+    """Pide a Windows que la ventana no salga en capturas. Devuelve si pudo."""
+    if sys.platform != "win32":
+        return False
+    try:
+        return bool(ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(hwnd), _WDA_EXCLUDEFROMCAPTURE))
+    except Exception:
+        return False
+
+
+def sacar_captura(destino: Path) -> Path:
+    """Saca UNA captura de la pantalla principal, la achica y la guarda en JPEG."""
+    from PIL import ImageGrab
+
+    img = ImageGrab.grab()  # sin all_screens: solo la pantalla principal
+    ancho, alto = img.size
+    escala = min(1.0, LADO_MAXIMO / max(ancho, alto))
+    if escala < 1.0:
+        img = img.resize((round(ancho * escala), round(alto * escala)))
+    img.convert("RGB").save(destino, "JPEG", quality=80)
+    return destino

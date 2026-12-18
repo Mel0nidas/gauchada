@@ -1,0 +1,176 @@
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from gauchada.motor import (
+    ErrorDelMotor,
+    MotorClaudeCode,
+    TipoDeError,
+    entorno_limpio,
+    leer_instrucciones,
+    leer_salida_json,
+)
+
+CAPTURA = Path("C:/tmp/gauchada-captura-x/pantalla.jpg")
+
+
+def salida_ok(texto: str) -> bytes:
+    return json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": texto}).encode()
+
+
+class EjecutorFalso:
+    def __init__(self, stdout=b"", returncode=0, excepcion=None):
+        self.stdout = stdout
+        self.returncode = returncode
+        self.excepcion = excepcion
+        self.llamadas = []
+
+    def __call__(self, comando, **opciones):
+        self.llamadas.append((comando, opciones))
+        if self.excepcion:
+            raise self.excepcion
+        return subprocess.CompletedProcess(comando, self.returncode, self.stdout, b"")
+
+
+def motor(ejecutor, internet=True):
+    return MotorClaudeCode(
+        ejecutable="claude.exe",
+        ejecutar=ejecutor,
+        comprobar_internet=lambda: internet,
+        instrucciones="INSTRUCCIONES",
+    )
+
+
+def test_instrucciones_vienen_del_archivo():
+    texto = leer_instrucciones()
+    assert 'mensaje "' in texto
+    assert "listo" in texto
+
+
+def test_modelo_por_defecto_es_haiku():
+    assert MotorClaudeCode(instrucciones="x").modelo == "haiku"
+
+
+def test_armar_comando():
+    m = motor(EjecutorFalso())
+    comando = m.armar_comando("¿qué programa tengo abierto?", CAPTURA, "claude.exe")
+    assert comando[0] == "claude.exe"
+    assert comando[1] == "-p"
+    assert "¿qué programa tengo abierto?" in comando[2]
+    assert str(CAPTURA) in comando[2]
+
+    def valor(opcion):
+        return comando[comando.index(opcion) + 1]
+
+    assert valor("--model") == "haiku"
+    assert valor("--tools") == "Read"
+    assert valor("--allowedTools") == "Read"
+    assert valor("--add-dir") == str(CAPTURA.parent)
+    assert valor("--setting-sources") == "project"
+    assert valor("--system-prompt") == "INSTRUCCIONES"
+    assert valor("--output-format") == "json"
+    for bandera in ("--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"):
+        assert bandera in comando
+
+
+def test_entorno_limpio_saca_claude_y_anthropic():
+    entorno = {
+        "PATH": "x",
+        "CLAUDECODE": "1",
+        "CLAUDE_CODE_ENTRYPOINT": "cli",
+        "ANTHROPIC_API_KEY": "secreto",
+        "anthropic_base_url": "y",
+        "USERPROFILE": "z",
+    }
+    assert entorno_limpio(entorno) == {"PATH": "x", "USERPROFILE": "z"}
+
+
+def test_responder_llama_con_las_opciones_correctas(monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "no-debe-pasar")
+    ejecutor = EjecutorFalso(stdout=salida_ok('mensaje "Hola"\nlisto'))
+    assert motor(ejecutor).responder("hola", CAPTURA) == 'mensaje "Hola"\nlisto'
+    _, opciones = ejecutor.llamadas[0]
+    assert opciones["stdin"] == subprocess.DEVNULL
+    assert opciones["timeout"] == 30
+    assert "CLAUDECODE" not in opciones["env"]
+    assert "ANTHROPIC_API_KEY" not in opciones["env"]
+    # Carpeta de trabajo vacía, que no es la de la captura y se borra al terminar.
+    carpeta = Path(opciones["cwd"])
+    assert carpeta != CAPTURA.parent
+    assert not carpeta.exists()
+
+
+def test_carpeta_de_trabajo_esta_vacia_durante_la_llamada():
+    vistas = []
+
+    def ejecutor(comando, **opciones):
+        vistas.append(list(Path(opciones["cwd"]).iterdir()))
+        return subprocess.CompletedProcess(comando, 0, salida_ok("listo"), b"")
+
+    motor(ejecutor).responder("hola", CAPTURA)
+    assert vistas == [[]]
+
+
+def test_demora_con_internet():
+    ejecutor = EjecutorFalso(excepcion=subprocess.TimeoutExpired("claude", 30))
+    with pytest.raises(ErrorDelMotor) as e:
+        motor(ejecutor, internet=True).responder("hola", CAPTURA)
+    assert e.value.tipo is TipoDeError.DEMORA
+
+
+def test_demora_sin_internet():
+    ejecutor = EjecutorFalso(excepcion=subprocess.TimeoutExpired("claude", 30))
+    with pytest.raises(ErrorDelMotor) as e:
+        motor(ejecutor, internet=False).responder("hola", CAPTURA)
+    assert e.value.tipo is TipoDeError.SIN_INTERNET
+
+
+def test_codigo_de_salida_distinto_de_cero_sin_internet():
+    with pytest.raises(ErrorDelMotor) as e:
+        motor(EjecutorFalso(returncode=1), internet=False).responder("hola", CAPTURA)
+    assert e.value.tipo is TipoDeError.SIN_INTERNET
+
+
+def test_codigo_de_salida_distinto_de_cero_con_internet():
+    with pytest.raises(ErrorDelMotor) as e:
+        motor(EjecutorFalso(returncode=1), internet=True).responder("hola", CAPTURA)
+    assert e.value.tipo is TipoDeError.FALLA
+
+
+def test_claude_no_arranca():
+    with pytest.raises(ErrorDelMotor) as e:
+        motor(EjecutorFalso(excepcion=FileNotFoundError("no está"))).responder("hola", CAPTURA)
+    assert e.value.tipo is TipoDeError.FALLA
+
+
+def test_sin_programa_claude(monkeypatch):
+    monkeypatch.setattr("gauchada.motor.shutil.which", lambda _: None)
+    m = MotorClaudeCode(ejecutar=EjecutorFalso(), instrucciones="x")
+    with pytest.raises(ErrorDelMotor) as e:
+        m.responder("hola", CAPTURA)
+    assert e.value.tipo is TipoDeError.FALLA
+
+
+def test_salida_con_error():
+    salida = json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True})
+    with pytest.raises(ErrorDelMotor):
+        leer_salida_json(salida)
+
+
+def test_salida_que_no_es_json():
+    with pytest.raises(ErrorDelMotor):
+        leer_salida_json("API Error: Connection error")
+
+
+def test_salida_sin_texto():
+    with pytest.raises(ErrorDelMotor):
+        leer_salida_json(json.dumps({"subtype": "success", "is_error": False}))
+
+
+def test_salida_rara_en_la_llamada_es_falla():
+    with pytest.raises(ErrorDelMotor) as e:
+        motor(EjecutorFalso(stdout=b"basura")).responder("hola", CAPTURA)
+    assert e.value.tipo is TipoDeError.FALLA

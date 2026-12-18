@@ -1,0 +1,298 @@
+"""Ventanas del asistente: el botón de llamada y la caja del pedido con el mensaje.
+
+Toda la lógica vive en `pedido.py`; acá solo se muestra y se espera.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import signal
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from gauchada import textos
+from gauchada.captura import excluir_de_capturas, sacar_captura
+from gauchada.motor import Motor, MotorClaudeCode
+from gauchada.pedido import atender_pedido
+
+log = logging.getLogger(__name__)
+
+DIAMETRO = 96
+MARGEN = 24
+LETRA_MENSAJE = 22  # puntos
+LETRA_CAJA = 20
+
+AZUL = "#0b3d91"
+AMARILLO = "#ffd400"
+NEGRO = "#111111"
+BLANCO = "#ffffff"
+
+_GWL_EXSTYLE = -20
+_WS_EX_NOACTIVATE = 0x08000000
+
+
+def _no_activar(hwnd: int) -> None:
+    """Que tocar el botón no le saque el foco al programa que se está usando."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    user32.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+    estilo = user32.GetWindowLongPtrW(ctypes.c_void_p(hwnd), _GWL_EXSTYLE)
+    user32.SetWindowLongPtrW(ctypes.c_void_p(hwnd), _GWL_EXSTYLE, estilo | _WS_EX_NOACTIVATE)
+
+
+_BANDERAS_ENCIMA = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+
+
+class BotonDeLlamada(QWidget):
+    tocado = Signal()
+
+    def __init__(self) -> None:
+        super().__init__(None, _BANDERAS_ENCIMA | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setFixedSize(DIAMETRO, DIAMETRO)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Tocame si necesitás ayuda")
+        self.activo = False
+
+    def paintEvent(self, _evento) -> None:  # noqa: N802 (nombre de Qt)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(BLANCO), 4))
+        p.setBrush(QColor(AMARILLO if self.activo else AZUL))
+        p.drawEllipse(3, 3, DIAMETRO - 6, DIAMETRO - 6)
+        p.setPen(QColor(NEGRO if self.activo else BLANCO))
+        letra = QFont("Segoe UI", 40, QFont.Bold)
+        p.setFont(letra)
+        p.drawText(self.rect(), Qt.AlignCenter, "?")
+
+    def mousePressEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.LeftButton:
+            self.tocado.emit()
+
+    def marcar_activo(self, activo: bool) -> None:
+        self.activo = activo
+        self.update()
+
+
+class PanelDelPedido(QWidget):
+    mandar = Signal(str)
+
+    def __init__(self) -> None:
+        super().__init__(None, _BANDERAS_ENCIMA)
+        self.setFixedWidth(560)
+        self.setStyleSheet(
+            f"""
+            QWidget#panel {{ background: {BLANCO}; border: 4px solid {AZUL}; border-radius: 16px; }}
+            QLabel {{ color: {NEGRO}; font-size: {LETRA_MENSAJE}pt; }}
+            QLineEdit {{ color: {NEGRO}; background: {BLANCO}; font-size: {LETRA_CAJA}pt;
+                         border: 3px solid {NEGRO}; border-radius: 8px; padding: 8px; }}
+            QPushButton {{ color: {BLANCO}; background: {AZUL}; font-size: {LETRA_CAJA}pt; font-weight: bold;
+                           border: none; border-radius: 8px; padding: 10px 18px; }}
+            QPushButton:disabled {{ background: #6b7a99; }}
+            """
+        )
+        fondo = QWidget(self)
+        fondo.setObjectName("panel")
+        externo = QVBoxLayout(self)
+        externo.setContentsMargins(0, 0, 0, 0)
+        externo.addWidget(fondo)
+
+        self.mensaje = QLabel(textos.BIENVENIDA)
+        self.mensaje.setWordWrap(True)
+        self.mensaje.setTextInteractionFlags(Qt.NoTextInteraction)
+
+        self.caja = QLineEdit()
+        self.caja.setPlaceholderText(textos.AYUDA_CAJA)
+        self.caja.returnPressed.connect(self._mandar)
+
+        self.boton = QPushButton(textos.BOTON_MANDAR)
+        self.boton.setCursor(Qt.PointingHandCursor)
+        self.boton.clicked.connect(self._mandar)
+
+        fila = QHBoxLayout()
+        fila.addWidget(self.caja, 1)
+        fila.addWidget(self.boton)
+
+        interno = QVBoxLayout(fondo)
+        interno.setContentsMargins(20, 20, 20, 20)
+        interno.setSpacing(16)
+        interno.addWidget(self.mensaje)
+        interno.addLayout(fila)
+
+    def _mandar(self) -> None:
+        texto = self.caja.text().strip()
+        if not texto:
+            self.mostrar_mensaje(textos.PEDIDO_VACIO)
+            return
+        self.mandar.emit(texto)
+
+    def mostrar_mensaje(self, texto: str) -> None:
+        self.mensaje.setText(texto)
+        self.adjustSize()
+
+    def esperando(self, si: bool) -> None:
+        self.caja.setEnabled(not si)
+        self.boton.setEnabled(not si)
+        if not si:
+            self.caja.clear()
+            self.caja.setFocus()
+
+
+class _Avisador(QObject):
+    """Lleva la respuesta del hilo de trabajo a la ventana."""
+
+    respuesta = Signal(int, str)
+
+
+class Asistente:
+    def __init__(self, motor: Motor) -> None:
+        self.motor = motor
+        self.boton = BotonDeLlamada()
+        self.panel = PanelDelPedido()
+        self.avisador = _Avisador()
+        self.avisador.respuesta.connect(self._llego_respuesta)
+        self.boton.tocado.connect(self._tocar_boton)
+        self.panel.mandar.connect(self._mandar_pedido)
+        self.numero_de_pedido = 0
+        self.trabajando = False
+        self.excluidas = False
+
+    def mostrar(self) -> None:
+        self.boton.show()
+        _no_activar(int(self.boton.winId()))
+        # Fuerza a que exista la ventana del panel para poder excluirla de las capturas.
+        self.panel.winId()
+        self.excluidas = all(
+            excluir_de_capturas(int(w.winId())) for w in (self.boton, self.panel)
+        )
+        if not self.excluidas:
+            log.warning("No se pudo excluir las ventanas de las capturas; se van a esconder al capturar.")
+        self._ubicar()
+
+    def _ubicar(self) -> None:
+        zona = QGuiApplication.primaryScreen().availableGeometry()
+        x = zona.right() - DIAMETRO - MARGEN
+        y = zona.bottom() - DIAMETRO - MARGEN
+        self.boton.move(x, y)
+        self.panel.adjustSize()
+        self.panel.move(QPoint(x - self.panel.width() - 16, zona.bottom() - self.panel.height() - MARGEN))
+
+    def _tocar_boton(self) -> None:
+        if self.panel.isVisible():
+            self.panel.hide()
+            self.boton.marcar_activo(False)
+            # Si había un pedido en curso, su respuesta se descarta al llegar.
+            self.numero_de_pedido += 1
+            self.trabajando = False
+            self.panel.esperando(False)
+            return
+        self.panel.mostrar_mensaje(textos.BIENVENIDA)
+        self.panel.esperando(False)
+        self._ubicar()
+        self.panel.show()
+        self.panel.raise_()
+        self.panel.activateWindow()
+        self.panel.caja.setFocus()
+        self.boton.marcar_activo(True)
+
+    def _mandar_pedido(self, pedido: str) -> None:
+        if self.trabajando:
+            return
+        self.trabajando = True
+        self.numero_de_pedido += 1
+        numero = self.numero_de_pedido
+        self.panel.esperando(True)
+        self.panel.mostrar_mensaje(textos.TRABAJANDO)
+        self._ubicar()
+        if self.excluidas:
+            self._arrancar_hilo(numero, pedido, sacar_captura)
+        else:
+            # Plan B: esconder las ventanas un instante, capturar y volver a mostrarlas.
+            self.boton.hide()
+            self.panel.hide()
+            QTimer.singleShot(200, lambda: self._capturar_escondido(numero, pedido))
+
+    def _capturar_escondido(self, numero: int, pedido: str) -> None:
+        carpeta = Path(tempfile.mkdtemp(prefix="gauchada-previa-"))
+        previa: Path | None = None
+        try:
+            previa = sacar_captura(carpeta / "pantalla.jpg")
+        except Exception:
+            log.exception("No se pudo sacar la captura")
+        finally:
+            self.boton.show()
+            self.panel.show()
+
+        def capturar(destino: Path) -> Path:
+            try:
+                if previa is None:
+                    raise RuntimeError("sin captura")
+                shutil.move(str(previa), destino)
+                return destino
+            finally:
+                shutil.rmtree(carpeta, ignore_errors=True)
+
+        self._arrancar_hilo(numero, pedido, capturar)
+
+    def _arrancar_hilo(self, numero: int, pedido: str, capturar) -> None:
+        def trabajar() -> None:
+            texto = atender_pedido(pedido, self.motor, capturar)
+            self.avisador.respuesta.emit(numero, texto)
+
+        threading.Thread(target=trabajar, name="gauchada-pedido", daemon=True).start()
+
+    def _llego_respuesta(self, numero: int, texto: str) -> None:
+        if numero != self.numero_de_pedido:
+            return  # la persona cerró el panel mientras se esperaba
+        self.trabajando = False
+        self.panel.esperando(False)
+        self.panel.mostrar_mensaje(texto)
+        self._ubicar()
+
+
+def _preparar_registro() -> None:
+    base = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Gauchada"
+    base.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        filename=base / "gauchada.log",
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        encoding="utf-8",
+    )
+
+
+def main() -> None:
+    _preparar_registro()
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    asistente = Asistente(MotorClaudeCode())
+    asistente.mostrar()
+    log.info("Gauchada arrancó")
+    # Para probar: Ctrl+C en la terminal cierra el asistente. El temporizador le da
+    # a Python la oportunidad de atender la señal mientras corre Qt.
+    signal.signal(signal.SIGINT, lambda *_: app.quit())
+    latido = QTimer()
+    latido.timeout.connect(lambda: None)
+    latido.start(500)
+    sys.exit(app.exec())
