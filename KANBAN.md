@@ -28,6 +28,7 @@ Para mover un ticket, se mueve su línea a otra columna. Diseño: `docs/2026-12-
 - [T14](tickets/T14-contrasenas-fuera-de-limites.md) Contraseñas fuera de límites · seguridad
 - [T18](tickets/T18-tarea-de-varios-pasos.md) Tarea de varios pasos hecha por el asistente
 - [T19](tickets/T19-corregir-en-el-medio.md) Corregirlo mientras trabaja
+- [T23](tickets/T23-revision-independiente-de-seguridad.md) Revisión independiente de seguridad · seguridad · 13 hallazgos arreglados (3 en parte)
 
 ## En revisión
 
@@ -35,7 +36,6 @@ _(vacío)_
 
 ## En curso
 
-- [T23](tickets/T23-revision-independiente-de-seguridad.md) Revisión independiente de seguridad · seguridad · informe listo, arreglando 13 hallazgos
 
 ## Listo para arrancar
 

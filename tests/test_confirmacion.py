@@ -250,11 +250,22 @@ def test_no_sigue_igual_si_cambio_el_chat_en_el_navegador():
 
 @pytest.mark.parametrize(
     "texto",
-    ["sí", "Sí.", "si", "SÍ", "dale", "bueno", "mandalo", "sí, mandalo", "dale, mandáselo", "ok", "de acuerdo",
-     "sí por favor", "claro que sí", "está bien", "llamalo", "sí, borralo", "obvio"],
+    ["sí", "Sí.", "si", "SÍ", "¡Sí!", "dale", "mandalo", "sí, mandalo", "dale, mandáselo", "ok", "de acuerdo",
+     "sí por favor", "claro que sí", "llamalo", "sí, borralo", "sí, sí"],
 )
 def test_formas_de_si(texto):
     assert entender(texto) is Contesto.SI
+
+
+@pytest.mark.parametrize(
+    "texto",
+    # H01: muletillas, dudas y preguntas no son un Sí (antes "bueno", "está bien" y "obvio" lo eran).
+    ["bueno", "está bien", "obvio", "listo", "claro", "bueno, a ver", "¿está bien?", "¿listo?", "¿sí?", "sí?",
+     "sí pero mandáselo a Gómez", "a ver", "¿mandar qué?", "y ahora qué hace", "toca", "hacé", "perfecto",
+     "sí, mandalo ya", "dale dale dale", "¿dale?"],
+)
+def test_lo_que_no_es_un_si_limpio(texto):
+    assert entender(texto) is not Contesto.SI
 
 
 @pytest.mark.parametrize(
@@ -284,9 +295,41 @@ def test_el_si_vale_una_sola_vez():
     c = Confirmaciones(reloj)
     p = _pendiente()
     c.pedir(p)
-    assert c.contestar("sí") == (Decision.HACER, p)
+    assert c.tocar(True, p.numero) == (Decision.HACER, p)
     assert c.contestar("sí") == (Decision.NADA, None)
     assert c.tocar(True, p.numero) == (Decision.NADA, None)
+
+
+def test_el_si_por_voz_o_escrito_no_hace_hay_que_tocar_el_boton():
+    """H07: el micrófono no sabe a quién le hablan ("¿sí?" al teléfono, la tele): solo vale el botón."""
+    reloj = Reloj()
+    c = Confirmaciones(reloj)
+    p = _pendiente()
+    c.pedir(p)
+    for dicho in ("sí", "sí, mandalo", "dale", "ok"):
+        assert c.contestar(dicho) == (Decision.TOCAR_SI, p)
+        assert c.pendiente is p  # sigue esperando el botón
+    reloj.ahora += 30
+    assert c.tocar(True, p.numero) == (Decision.HACER, p)
+
+
+def test_el_si_por_voz_no_estira_el_minuto():
+    reloj = Reloj()
+    c = Confirmaciones(reloj)
+    p = _pendiente()
+    c.pedir(p)
+    reloj.ahora += 50
+    assert c.contestar("sí")[0] is Decision.TOCAR_SI
+    reloj.ahora += 10
+    assert c.tocar(True, p.numero) == (Decision.VENCIDA, p)
+
+
+def test_el_no_por_voz_si_vale():
+    c = Confirmaciones(Reloj())
+    p = _pendiente()
+    c.pedir(p)
+    c.contestar("sí")
+    assert c.contestar("no") == (Decision.NO_HACER, p)
 
 
 def test_sin_pendiente_el_si_no_hace_nada():
@@ -343,7 +386,7 @@ def test_repreguntar_da_otro_minuto():
     reloj.ahora += 50
     c.contestar("eh")
     reloj.ahora += 50
-    assert c.contestar("sí") == (Decision.HACER, p)
+    assert c.tocar(True, p.numero) == (Decision.HACER, p)
 
 
 def test_un_pedido_nuevo_cancela():
@@ -457,7 +500,7 @@ def test_el_modelo_intenta_mandar_sin_confirmar_y_no_se_manda():
     informe = e.ejecutar([Accion("clic", "#2")], ELEMENTOS, ESCALA)
     assert e.sistema_.tocados == []
     assert informe.confirmacion is not None
-    assert informe.confirmacion.pregunta == '¿Toco el botón "Enviar" en "WhatsApp"?'
+    assert informe.confirmacion.pregunta == f'¿Toco el botón "Enviar" en "WhatsApp"?\n{textos.CONFIRMAR_TOCA}'
     assert informe.hechas[-1].resultado == "a_confirmar"
 
 
@@ -572,7 +615,7 @@ def test_pedido_que_manda_sin_confirmar_queda_preguntando():
     e = armar_ejecutor()
     r = atender_pedido("mandalo", MotorDeMentira('clic #2\nmensaje "Mandado."\nlisto'), _captura, lambda escala: ELEMENTOS, e)
     assert r.confirmacion is not None and e.sistema_.tocados == []
-    assert r.texto == '¿Toco el botón "Enviar" en "WhatsApp"?'
+    assert r.texto == f'¿Toco el botón "Enviar" en "WhatsApp"?\n{textos.CONFIRMAR_TOCA}'
 
 
 def test_hacer_confirmada_si_cambio_justo_antes_de_tocar_no_mira_solo():
@@ -684,10 +727,22 @@ def test_se_ve_la_pregunta_con_si_y_no_y_no_se_hace_nada(asistente):
     assert a.acompanamiento is None and a.vigia is None  # no se queda mirando solo
 
 
-def test_si_por_voz_lo_hace_una_vez(asistente):
+def test_si_por_voz_no_lo_hace_y_pide_tocar_el_boton(asistente):
+    """H07: por voz o escrito, un sí no alcanza; la pregunta sigue con Sí y No."""
     a = asistente
     preguntar(a)
     a._mandar_pedido("sí, mandalo")
+    assert tocados(a) == [] and a.confirmaciones.pendiente is not None
+    assert a.panel.mensaje.text().startswith(textos.CONFIRMACION_SI_CON_EL_BOTON)
+    assert "¿Le mando a Juan Pérez" in a.panel.mensaje.text() and textos.CONFIRMAR_TOCA in a.panel.mensaje.text()
+    assert not a.panel.boton_si.isHidden() and len(a.mandados) == 1
+    assert a.panel.caja.placeholderText() == textos.AYUDA_CAJA_CONFIRMACION == "Tocá Sí o No"
+
+
+def test_tocar_si_lo_hace_una_vez(asistente):
+    a = asistente
+    preguntar(a)
+    a.panel.boton_si.click()
     assert len(tocados(a)) == 1
     assert a.panel.mensaje.text() == textos.CONFIRMACION_HECHA
     assert a.panel.boton_si.isHidden()
@@ -780,7 +835,9 @@ def test_repreguntar_y_despues_si(asistente):
     a = asistente
     preguntar(a)
     a._mandar_pedido("eh")
-    a._mandar_pedido("sí")
+    a._mandar_pedido("sí")  # H07: por voz no alcanza
+    assert tocados(a) == []
+    a.panel.boton_si.click()
     assert len(tocados(a)) == 1
 
 
@@ -814,8 +871,10 @@ def test_el_modelo_manda_sin_confirmar_y_el_asistente_pregunta(asistente):
     a = asistente
     preguntar(a, respuesta='clic #2\nmensaje "Listo, mandado."\nlisto')
     assert tocados(a) == []
-    assert a.panel.mensaje.text() == '¿Toco el botón "Enviar" en "WhatsApp"?'
+    assert a.panel.mensaje.text() == f'¿Toco el botón "Enviar" en "WhatsApp"?\n{textos.CONFIRMAR_TOCA}'
     a._mandar_pedido("dale")
+    assert tocados(a) == []  # H07
+    a.panel.boton_si.click()
     assert len(tocados(a)) == 1
 
 
@@ -823,7 +882,7 @@ def test_si_cambio_la_pantalla_entre_la_pregunta_y_el_si(asistente):
     a = asistente
     preguntar(a)
     a.ejecutor_.pantalla_.elementos = [CAMPO, CHAT]  # se cerró la conversación
-    a._mandar_pedido("sí")
+    a.panel.boton_si.click()
     assert tocados(a) == [] and a.panel.mensaje.text() == textos.CONFIRMACION_CAMBIO
 
 
@@ -839,7 +898,7 @@ def test_el_historial_anota_la_pregunta_y_la_respuesta_sin_el_mensaje(asistente)
     preguntar(a)
     a._mandar_pedido("no")
     preguntar(a)
-    a._mandar_pedido("sí")
+    a.panel.boton_si.click()
     entradas = historial(a)
     texto = " ".join(f"{e.mensaje} {' '.join(e.acciones)}" for e in entradas)
     assert "llego tarde" not in texto
@@ -859,5 +918,5 @@ def test_el_freno_durante_la_confirmada_la_corta(asistente):
         a._llego_respuesta(numero, hacer_confirmada(pendiente, a.ejecutor))
 
     a._arrancar_confirmada = frenar_y_hacer
-    a._mandar_pedido("sí")
+    a.panel.boton_si.click()
     assert tocados(a) == [] and a.freno.frenado

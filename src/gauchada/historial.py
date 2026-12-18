@@ -151,6 +151,17 @@ def _limpio(texto: str) -> str:
     return tapar_contrasenas(" ".join(str(texto).split()))[:LARGO_MAXIMO]
 
 
+# Revisión de seguridad (H09): lo que va entre comillas en un pedido o un mensaje suele ser
+# el texto de un mensaje ("escribile 'llego tarde' a Juan"): no se guarda 30 días. Una sola
+# palabra entre comillas ('Decime "seguí"') queda: no es un mensaje.
+SIN_EL_TEXTO = "[…]"
+_ENTRE_COMILLAS = re.compile(r'"[^"]+"|“[^”]+”|«[^»]+»|\'[^\']+\'|‘[^’]+’')
+
+
+def sin_lo_citado(texto: str) -> str:
+    return _ENTRE_COMILLAS.sub(lambda m: SIN_EL_TEXTO if " " in m.group(0).strip() else m.group(0), str(texto))
+
+
 class Historial:
     def __init__(self, carpeta: Path | None = None, reloj: Reloj = datetime.now) -> None:
         self._carpeta = carpeta
@@ -188,8 +199,8 @@ class Historial:
                 self.limpiar_viejos()
             entrada = Entrada(
                 momento=ahora.replace(microsecond=0),
-                pedido=_limpio(pedido),
-                mensaje=_limpio(mensaje),
+                pedido=_limpio(sin_lo_citado(pedido)),
+                mensaje=_limpio(sin_lo_citado(mensaje)),
                 acciones=[_limpio(a) for a in (acciones or [])],
             )
             archivo = self._archivo(ahora.date())

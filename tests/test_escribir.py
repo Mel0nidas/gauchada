@@ -358,10 +358,13 @@ def test_ejecutor_por_defecto_apagado_no_manda_ninguna_tecla(monkeypatch):
     for nombre in ("escribir", "teclas", "rueda", "foco", "traer_adelante"):
         monkeypatch.setattr(TecladoWindows, nombre, lambda self, *a, **k: pytest.fail("apagado no se llama"))
     ejecutor = Ejecutor(programas_vacios())
-    for accion in (Accion("escribir", "#1", "Hola"), Accion("bajar", ""), Accion("subir", ""), Accion("atajo", "ctrl+v")):
+    for accion in (Accion("escribir", "#1", "Hola"), Accion("bajar", ""), Accion("subir", ""), Accion("atajo", "ctrl+c")):
         informe = ejecutor.ejecutar([accion], ELEMENTOS, ESCALA)
         assert informe.hechas[-1].resultado == "apagado"
         assert informe.mensaje_de_error is not None and not informe.cambio_la_pantalla
+    # Pegar pregunta antes (H04): tampoco manda ninguna tecla.
+    informe = ejecutor.ejecutar([Accion("atajo", "ctrl+v")], ELEMENTOS, ESCALA)
+    assert informe.confirmacion is not None and not informe.cambio_la_pantalla
     assert mandado == []
 
 

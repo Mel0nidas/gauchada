@@ -190,11 +190,13 @@ def test_sin_base_no_se_sabe():
 
 def test_lo_que_hace_el_asistente_no_cuenta():
     vigia, raton, _ = armar_vigia()
+    x, y = raton.x, raton.y
     with vigia.propio():
         raton.x, raton.y = 900, 100  # el asistente movió el cursor...
-        raton.tocar(CLIC)  # ...e hizo clic
+        raton.tocar(CLIC)  # ...hizo clic...
         assert vigia.persona_uso() is False
-    assert vigia.persona_uso() is False  # al terminar, la base es donde lo dejó
+        raton.x, raton.y = x, y  # ...y lo devolvió adonde estaba (como clic.py y la ruedita)
+    assert vigia.persona_uso() is False
     raton.x += 50
     assert vigia.persona_uso() is True  # después, la persona sí cuenta
 

@@ -759,9 +759,15 @@ class Asistente:
     def _resolver_confirmacion(self, decision, pendiente) -> None:
         if decision is DecisionDeConfirmacion.NADA or pendiente is None:
             return
-        if decision is DecisionDeConfirmacion.REPREGUNTAR:
+        if decision in (DecisionDeConfirmacion.REPREGUNTAR, DecisionDeConfirmacion.TOCAR_SI):
+            # H07: un "sí" por voz o escrito no hace nada: la pregunta sigue, con Sí y No.
+            aviso = (
+                textos.CONFIRMACION_SI_CON_EL_BOTON
+                if decision is DecisionDeConfirmacion.TOCAR_SI
+                else textos.CONFIRMACION_REPREGUNTA
+            )
             self.panel.esperando(False)
-            self.panel.mostrar_mensaje(f"{textos.CONFIRMACION_REPREGUNTA}\n{pendiente.pregunta}")
+            self.panel.mostrar_mensaje(f"{aviso}\n{pendiente.pregunta}")
             self._ubicar()
             return
         self.panel.mostrar_confirmacion(None)

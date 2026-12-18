@@ -682,6 +682,61 @@ def escribiria_un_secreto(accion, pedido: str = "", secretos: list[str] | None =
     return False
 
 
+# --- revisión de seguridad H10: una clave leída de la pantalla ------------------------
+
+_CORREO = re.compile(r"^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$")
+
+
+def tiene_pinta_de_clave(texto: str) -> bool:
+    """¿El texto parece una clave o un código, aunque no diga "clave"?
+
+    - 4 a 12 cifras (con espacios o guiones): un PIN, un código por SMS, un token.
+    - Una sola "palabra" de 5 caracteres o más que mezcla letras con números
+      ("Perro2020!", "abc123").
+    Un correo (juan@gmail.com) no cuenta. Un texto con espacios cuenta si alguna de sus
+    palabras es una mezcla larga de letras, números y símbolos. Una clave sin números
+    ("Gato#Rojo") no se reconoce: queda confesado en docs/revision-seguridad.md.
+    """
+    limpio = " ".join(str(texto or "").split())
+    if not limpio:
+        return False
+    if trae_secreto(limpio):
+        return True
+    sin_separadores = re.sub(r"[\s\-.]", "", limpio)
+    if sin_separadores.isdigit() and 4 <= len(sin_separadores) <= 12:
+        return True
+    palabras = limpio.split(" ")
+    if len(palabras) == 1:
+        return _palabra_con_pinta(palabras[0], largo_mezcla=5)
+    # En una frase: una palabra larga de letras, números y símbolos mezclados ("Mi clave
+    # nueva Perro2020!" ya la agarra `trae_secreto`; esto es "Hola, va: Xk9#pQ2z").
+    return any(_palabra_con_pinta(p.strip(",;:()[]¡!¿?\"'"), largo_mezcla=8, con_simbolo=True) for p in palabras)
+
+
+def _palabra_con_pinta(palabra: str, largo_mezcla: int, con_simbolo: bool = False) -> bool:
+    if not palabra or _CORREO.match(palabra):
+        return False
+    letras = any(c.isalpha() for c in palabra)
+    cifras = any(c.isdigit() for c in palabra)
+    simbolos = any(not c.isalnum() for c in palabra)
+    if con_simbolo:
+        return len(palabra) >= largo_mezcla and letras and cifras and simbolos
+    return letras and cifras and len(palabra) >= largo_mezcla
+
+
+def parece_clave_que_no_dijo(texto: str, palabras_de_la_persona: str) -> bool:
+    """H10: ¿`escribir` pondría algo con pinta de clave que la persona no dijo en su pedido?
+
+    Si la persona lo dijo ("escribí 30123456 en el DNI"), se escribe. Si no lo dijo, lo sacó
+    el modelo de la pantalla: no se escribe (ante la duda, no) y se marca el campo.
+    """
+    if not tiene_pinta_de_clave(texto):
+        return False
+    dicho = re.sub(r"[\s\-.]", "", _plano(palabras_de_la_persona or ""))
+    escrito = re.sub(r"[\s\-.]", "", _plano(texto))
+    return not (escrito and escrito in dicho)
+
+
 # --- regla general del ejecutor -------------------------------------------------------
 
 # Tipos que no apuntan a un campo ni al foco del teclado (no hay "destino" que sea un campo).

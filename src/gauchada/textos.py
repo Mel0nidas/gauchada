@@ -82,7 +82,7 @@ ETIQUETA_CLIC = {"clic": "Tocá acá", "doble": "Dos toques acá", "derecho": "B
 # T15: confirmación con Sí y No antes de enviar, llamar, borrar, pagar o aceptar.
 BOTON_SI = "Sí"
 BOTON_NO = "No"
-AYUDA_CAJA_CONFIRMACION = "Tocá Sí o No, o decímelo"
+AYUDA_CAJA_CONFIRMACION = "Tocá Sí o No"
 # La pregunta cuando la arma el asistente. {que}: 'el botón "Enviar"'; {en}: ' en "WhatsApp"' o nada.
 CONFIRMAR_PREGUNTA = "¿Toco {que}{en}?"
 CONFIRMAR_EN = ' en "{ventana}"'
@@ -95,7 +95,7 @@ ETIQUETA_CONFIRMAR = "Esto"
 CONFIRMACION_HECHA = "Listo."
 CONFIRMACION_NO = "Listo, no lo hice."
 CONFIRMACION_SIN_RESPUESTA = "No me contestaste, así que no hice nada."
-CONFIRMACION_REPREGUNTA = "No te entendí. Tocá Sí o No."
+CONFIRMACION_REPREGUNTA = "No te entendí."  # va arriba de la pregunta, que ya dice "Tocá Sí o No."
 CONFIRMACION_NO_ENTENDI = "No te entendí, así que no hice nada. Si querés, pedímelo de nuevo."
 CONFIRMACION_PEDIDO_NUEVO = "No hice lo que te pregunté recién."
 CONFIRMACION_CAMBIO = "La pantalla cambió desde que te pregunté. No hice nada."
@@ -169,4 +169,19 @@ TAREA_RETOMAR = "La persona te frenó en el medio y después dijo que sigas. Pue
 TAREA_CAMBIO = "Cambio: ahora {que}"  # la línea de paso cuando cambia el rumbo
 TAREA_DUDA = '¿Me dijiste algo? Me pareció oír: "{texto}".\nSi era para mí, decí "sí". Si no, decí "seguí".'
 TAREA_CORRECCION_HISTORIAL = "{pedido} (corrección)"
-TAREA_CORRECCION_HISTORIAL_MENSAJE = 'Corrigió en el medio: "{texto}"'
+TAREA_CORRECCION_HISTORIAL_MENSAJE = "Corrigió en el medio: {texto}"
+
+# Revisión de seguridad (docs/revision-seguridad.md).
+# H07: el Sí se toca con el botón; por voz o escrito solo vale el No.
+CONFIRMAR_TOCA = "Tocá Sí o No."
+CONFIRMACION_SI_CON_EL_BOTON = "Para que lo haga, tocá el botón Sí. Si no, tocá No."
+# H06 y H02: el asistente no sabe qué es lo que va a tocar. {en}: ' en "WhatsApp"' o nada.
+CONFIRMAR_SIN_SABER = "No sé bien qué es lo que te marqué. ¿Lo toco igual{en}?"
+# H04: pegar pregunta siempre (sin mostrar lo copiado). Va dentro de "¿Toco {que}?".
+CONFIRMAR_PEGAR = "las teclas Ctrl y V, que pegan lo que está copiado"
+# H04: consolas y el cuadro Ejecutar.
+NO_ABRO_CONSOLA = (
+    "Ese programa sirve para darle órdenes a la computadora. No lo abrí. "
+    "Si alguien te pidió que lo abras, puede ser un engaño: consultalo con tu familiar."
+)
+NO_TOCO_CONSOLA = "Esa ventana sirve para darle órdenes a la computadora: ahí no toco nada."

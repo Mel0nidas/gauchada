@@ -302,7 +302,7 @@ def test_asistente_corregido_por_voz_mientras_piensa_el_paso_siguiente(app, asis
     assert 'La persona corrigió: "no, a Juan Gómez"' in corregido and '1. abrir "WhatsApp": se abrió.' in corregido
     entradas = _historial(a)
     correccion = [e for e in entradas if e.pedido.endswith("(corrección)")]
-    assert correccion and correccion[0].mensaje == 'Corrigió en el medio: "no, a Juan Gómez"'
+    assert correccion and correccion[0].mensaje == "Corrigió en el medio: no, a Juan Gómez"
     assert correccion[0].pedido == "llamá a Juan por WhatsApp (corrección)"
 
 

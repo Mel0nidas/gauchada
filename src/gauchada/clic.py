@@ -222,6 +222,17 @@ class Hecho:
 
 Dibujar = Callable[["tuple[int, int] | None", bool], None]
 
+# H12: lo que inyecta el clic: los botones izquierdo y derecho (para zurdos están cambiados).
+TECLAS_DEL_CLIC = frozenset({0x01, 0x02})
+
+
+def propio_con(propio: Callable[..., contextlib.AbstractContextManager], teclas: frozenset[int]):
+    """`propio(teclas)` si acepta decir qué teclas inyecta la acción (el freno de T11); si no, `propio()`."""
+    try:
+        return propio(teclas)
+    except TypeError:
+        return propio()
+
 
 class Clicador:
     """Mueve el cursor propio (dibujado) y hace el clic de verdad.
@@ -286,13 +297,17 @@ class Clicador:
             )
             if rechazo is not None:
                 return self._no_toca(rechazo, destino, escala, etiqueta)
+            if self._es_consola_en(destino.x, destino.y):
+                # H04: en una consola no se toca nada (el botón derecho pega y Enter ejecuta).
+                log.info("No se hace el clic: es una consola")
+                return Hecho("bloqueado", textos.NO_TOCO_CONSOLA, None, "consola")
             if not puede_seguir():
                 return Hecho("frenado", textos.FRENADO)
             if self.sistema.boton_apretado():
                 # La persona tiene un botón del mouse apretado: es suyo, no se toca.
                 self.frenar("mouse")
                 return Hecho("frenado", textos.FRENADO)
-            with self.propio():
+            with propio_con(self.propio, TECLAS_DEL_CLIC):
                 self.sistema.tocar(destino.x, destino.y, tipo)
             self.dibujar((destino.x, destino.y), True)
             self.dormir(PAUSA_DESPUES)
@@ -313,6 +328,17 @@ class Clicador:
             self.dormir(PASO)
         self.dormir(PAUSA_ANTES)
         return puede_seguir()
+
+    def _es_consola_en(self, x: int, y: int) -> bool:
+        """Si la ventana del punto es una consola. Ante un error al mirar, sí (no se toca)."""
+        mirar = getattr(self.sistema, "es_consola_en", None)
+        if mirar is None:
+            return False  # un sistema de mentira sin esta pregunta
+        try:
+            return bool(mirar(x, y))
+        except Exception:
+            log.exception("No se pudo ver si el punto cae en una consola: no se toca")
+            return True
 
     def _releer(self, escala: Escala) -> list[Elemento]:
         try:
@@ -385,6 +411,17 @@ class SistemaWindows:
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(raiz, ctypes.byref(pid))
         return pid.value or None
+
+    def es_consola_en(self, x: int, y: int) -> bool:
+        """H04: si la ventana que está en el punto es de una consola (por el ejecutable)."""
+        pid = self.proceso_en(x, y)
+        if pid is None:
+            return False  # no hay ventana: `revisar_al_tocar` ya no toca
+        from gauchada import _ventanas_windows
+        from gauchada.enganos import es_consola
+
+        ejecutable, aumid = _ventanas_windows._datos_del_proceso(pid)
+        return es_consola(ejecutable, aumid)
 
     def procesos_permitidos(self) -> set[int]:
         """El programa de adelante (salteando las ventanas del asistente) y la barra de tareas."""
