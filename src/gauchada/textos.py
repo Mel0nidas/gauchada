@@ -25,3 +25,11 @@ BOTON_TRABAJANDO = "Pensando"
 
 # T04: cuando Claude solo marca, sin mensaje.
 MIRA_LA_MARCA = "Mirá lo que te marqué en la pantalla."
+
+# T21: aviso del historial, se muestra una sola vez.
+AVISO_HISTORIAL = (
+    "Antes de empezar, te cuento algo.\n\n"
+    "Voy a anotar lo que me pidas, para que tu familiar pueda ayudarte mejor.\n\n"
+    "No guardo fotos de tu pantalla ni tus contraseñas. Y todo se borra solo al mes."
+)
+BOTON_ENTENDIDO = "Entendido"

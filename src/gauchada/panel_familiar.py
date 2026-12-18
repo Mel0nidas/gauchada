@@ -25,11 +25,14 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from gauchada import configuracion, estado_claude
+from gauchada.historial import Historial
+from gauchada.panel_historial import SeccionHistorial
 from gauchada.configuracion import (
     LARGO_MAXIMO_NOMBRE,
     LARGO_MAXIMO_NOTAS,
@@ -101,6 +104,7 @@ class PanelDelFamiliar(QWidget):
         comprobar: Comprobar = estado_claude.comprobar,
         probar: Probar = estado_claude.probar,
         cerrar_gauchada: Callable[[], None] | None = None,
+        carpeta_historial: Path | None = None,
     ) -> None:
         super().__init__(None, Qt.Window)
         self.setWindowTitle("Gauchada · Panel del familiar")
@@ -173,10 +177,21 @@ class PanelDelFamiliar(QWidget):
         fila_abajo.addWidget(self.aviso_guardado)
         fila_abajo.addWidget(self.boton_guardar)
 
+        ajustes = QWidget()
+        capa_ajustes = QVBoxLayout(ajustes)
+        capa_ajustes.addWidget(caja_estado)
+        capa_ajustes.addWidget(caja_notas, 1)
+        capa_ajustes.addWidget(caja_familiar)
+
+        # T21: historial en su propia pestaña
+        self.seccion_historial = SeccionHistorial(Historial(carpeta_historial))
+        self.pestanas = QTabWidget()
+        self.pestanas.addTab(ajustes, "Ajustes")
+        self.pestanas.addTab(self.seccion_historial, "Historial")
+        self.pestanas.currentChanged.connect(self._cambio_de_pestana)
+
         capa = QVBoxLayout(self)
-        capa.addWidget(caja_estado)
-        capa.addWidget(caja_notas, 1)
-        capa.addWidget(caja_familiar)
+        capa.addWidget(self.pestanas, 1)
         capa.addLayout(fila_abajo)
 
         self.cargar()
@@ -202,6 +217,7 @@ class PanelDelFamiliar(QWidget):
             notas=self.notas.toPlainText(),
             nombre_familiar=self.nombre.text(),
             telefono_familiar=self.telefono.text(),
+            aviso_historial_visto=configuracion.aviso_historial_visto(self._ruta),
         )
         recortadas = len(pedida.notas.strip()) > LARGO_MAXIMO_NOTAS
         try:
@@ -273,8 +289,13 @@ class PanelDelFamiliar(QWidget):
 
     # Abrir y cerrar
 
+    def _cambio_de_pestana(self, _indice: int) -> None:
+        if self.pestanas.currentWidget() is self.seccion_historial:
+            self.seccion_historial.actualizar()
+
     def abrir(self) -> None:
         self.cargar()
+        self.seccion_historial.actualizar()
         self.show()
         self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
         self.raise_()
