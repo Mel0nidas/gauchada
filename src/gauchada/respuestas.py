@@ -1,7 +1,8 @@
 """Interpreta el idioma de respuestas de Claude (ver tickets/LEEME.md).
 
 Se reconocen `mensaje "..."`, `listo` y las marcas `marca recuadro X Y ANCHO ALTO "etiqueta"`
-y `marca circulo X Y RADIO "etiqueta"` (píxeles de la captura). Toda otra línea se descarta
+y `marca circulo X Y RADIO "etiqueta"` (píxeles de la captura); desde T05 también
+`marca flecha X1 Y1 X2 Y2 "etiqueta"` (punta en X2 Y2) y `marca paso K X Y "etiqueta"`. Toda otra línea se descarta
 y se anota en el log local; nunca se ejecuta algo a medias.
 """
 
@@ -9,10 +10,10 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from gauchada import textos
-from gauchada.marcas import Marca
+from gauchada.marcas import Marca, limitar_marcas, recortar_etiqueta
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +23,8 @@ _NUM = r"(\d+(?:[.,]\d+)?)"
 _RECUADRO = re.compile(rf'^marca\s+recuadro\s+{_NUM}\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')
 _CIRCULO = re.compile(rf'^marca\s+c[ií]rculo\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')
 _MARCA_ELEMENTO = re.compile(r'^marca\s+#\s*(\d+)(?:\s+"(.*)")?$')  # T06: sobre el elemento N
+_FLECHA = re.compile(rf'^marca\s+flecha\s+{_NUM}\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')  # T05
+_PASO = re.compile(rf'^marca\s+paso\s+(\d{{1,2}})\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')  # T05
 
 
 def _numero(texto: str) -> float:
@@ -71,11 +74,37 @@ def interpretar(texto: str) -> Respuesta:
                 respuesta.descartadas.append(linea)
         elif m := _MARCA_ELEMENTO.match(linea):
             respuesta.marcas_elemento.append((int(m.group(1)), (m.group(2) or "").strip()))
+        elif m := _FLECHA.match(linea):
+            x1, y1, x2, y2 = (_numero(g) for g in m.groups()[:4])
+            respuesta.marcas.append(Marca.flecha(x1, y1, x2, y2, (m.group(5) or "").strip()))
+        elif m := _PASO.match(linea):
+            numero = int(m.group(1))
+            if numero > 0:
+                x, y = _numero(m.group(2)), _numero(m.group(3))
+                respuesta.marcas.append(Marca.paso(numero, x, y, (m.group(4) or "").strip()))
+            else:
+                respuesta.descartadas.append(linea)
         else:
             respuesta.descartadas.append(linea)
     for linea in respuesta.descartadas:
         log.warning("Línea descartada de la respuesta: %r", linea)
+    _acotar_marcas(respuesta)
     return respuesta
+
+
+def _acotar_marcas(respuesta: Respuesta) -> None:
+    """T05: pocas marcas a la vez y etiquetas cortas. Lo que sobra se anota."""
+    quedan, sobran = limitar_marcas(respuesta.marcas)
+    for marca in sobran:
+        log.warning("Marca descartada por haber demasiadas: %r", marca)
+    cortas = []
+    for marca in quedan:
+        etiqueta = recortar_etiqueta(marca.etiqueta)
+        if etiqueta != marca.etiqueta:
+            log.info("Etiqueta recortada: %r -> %r", marca.etiqueta, etiqueta)
+            marca = replace(marca, etiqueta=etiqueta)
+        cortas.append(marca)
+    respuesta.marcas = cortas
 
 
 def texto_para_mostrar(texto: str) -> str:

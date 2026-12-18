@@ -157,3 +157,171 @@ def test_circulo_en_el_borde_se_corre_sin_volverse_ovalo():
     # Más grande que la pantalla: queda redondo y adentro.
     r = correr_adentro(Rect(-10, -10, 900, 900), adentro)
     assert r.ancho == r.alto == 786
+
+
+# --- T05: flecha, paso, etiquetas sin pisarse, clic sobre la marca ---
+
+from gauchada.marcas import (  # noqa: E402
+    RADIO_PASO,
+    ZONA_PUNTA,
+    DetectorDeClics,
+    MarcaEnPantalla,
+    PedidoDeEtiqueta,
+    alargar_flecha,
+    cabeza_de_flecha,
+    insignia_de_paso,
+    limitar_marcas,
+    marca_tocada,
+    mover,
+    recortar_etiqueta,
+    se_pisan,
+    ubicar_etiquetas,
+)
+
+
+def test_paso_se_convierte_con_zoom():
+    escala = Escala(1568, 882, 1920, 1080)
+    pantalla = pantalla_logica(1920, 1080, 1.25)
+    m = a_pantalla(Marca.paso(2, 784, 441, "Acá"), escala, pantalla)
+    assert m.forma is Forma.PASO and m.numero == 2 and m.etiqueta == "Acá"
+    assert m.rect.centro == pytest.approx((768, 432))
+    assert m.rect.ancho == 2 * RADIO_PASO
+
+
+def test_flecha_se_convierte_punta_y_cola():
+    escala = Escala(1000, 500, 1000, 500)
+    pantalla = Rect(0, 0, 2000, 1000)  # zoom: todo por 2
+    m = a_pantalla(Marca.flecha(100, 100, 300, 200), escala, pantalla)
+    assert m.forma is Forma.FLECHA
+    assert m.rect.centro == pytest.approx((600, 400))  # la punta
+    assert m.rect.ancho == 2 * ZONA_PUNTA
+    assert m.desde == pytest.approx((200, 200))
+
+
+def test_flecha_o_paso_fuera_de_la_captura_se_descarta():
+    escala = Escala(100, 100, 100, 100)
+    pantalla = Rect(0, 0, 100, 100)
+    assert a_pantalla(Marca.paso(1, 150, 50), escala, pantalla) is None
+    assert a_pantalla(Marca.flecha(10, 10, 50, 150), escala, pantalla) is None
+    # La cola afuera no importa: se mete adentro.
+    m = a_pantalla(Marca.flecha(-50, 50, 50, 50), escala, pantalla)
+    assert m is not None and m.desde[0] >= 0
+
+
+def test_flecha_corta_se_alarga_hacia_la_cola():
+    limite = Rect(0, 0, 1000, 800)
+    assert alargar_flecha((500, 400), (510, 400), 70, limite) == pytest.approx((440, 400))
+    # Contra el borde: viene del otro lado.
+    assert alargar_flecha((5, 400), (10, 400), 70, limite) == pytest.approx((80, 400))
+    # Larga: no se toca.
+    assert alargar_flecha((100, 100), (500, 400), 70, limite) == (100, 100)
+    # Sin dirección: viene desde el centro de la pantalla.
+    cola = alargar_flecha((100, 100), (100, 100), 70, limite)
+    assert cola[0] > 100 and cola[1] > 100
+
+
+def test_cabeza_de_flecha():
+    base, izq, der = cabeza_de_flecha((0, 0), (100, 0), 30, 20)
+    assert base == pytest.approx((70, 0))
+    assert sorted([izq[1], der[1]]) == pytest.approx([-10, 10])
+    assert izq[0] == pytest.approx(70)
+
+
+def test_insignia_del_paso_no_se_sale():
+    anillo = Rect(0, 0, 60, 60)
+    x, y = insignia_de_paso(anillo, 26, Rect(0, 0, 1000, 800))
+    assert (x, y) == (26, 26)
+    x, y = insignia_de_paso(Rect(500, 400, 60, 60), 26, Rect(0, 0, 1000, 800))
+    assert x < 530 and y < 430  # arriba a la izquierda del centro
+
+
+def test_limites_de_marcas_y_etiquetas():
+    marcas = [Marca.paso(k, k, k) for k in range(1, 7)]
+    quedan, sobran = limitar_marcas(marcas)
+    assert len(quedan) == 4 and len(sobran) == 2
+    assert recortar_etiqueta("uno dos tres cuatro cinco seis") == "uno dos tres cuatro cinco"
+    assert recortar_etiqueta("  Inicio ") == "Inicio"
+
+
+def test_etiquetas_no_se_pisan_ni_se_salen():
+    pantalla = Rect(0, 0, 1000, 800)
+    # Tres pasos pegados en fila: las etiquetas no pueden ir todas arriba en el mismo lugar.
+    pedidos = [PedidoDeEtiqueta(Rect(400 + 40 * i, 400, 60, 60), 180, 44) for i in range(3)]
+    lugares = ubicar_etiquetas(pedidos, pantalla)
+    for i, a in enumerate(lugares):
+        assert 0 <= a.x and a.x + a.ancho <= 1000 and 0 <= a.y and a.y + a.alto <= 800
+        for b in lugares[i + 1:]:
+            assert not se_pisan(a, b)
+    # La primera, como siempre, arriba.
+    assert lugares[0].y + lugares[0].alto <= 400
+
+
+def test_etiqueta_no_tapa_otra_marca():
+    pantalla = Rect(0, 0, 1000, 800)
+    pedidos = [
+        PedidoDeEtiqueta(Rect(400, 400, 60, 60), 120, 44),
+        PedidoDeEtiqueta(Rect(400, 330, 60, 60), 120, 44),  # justo arriba de la primera
+    ]
+    lugares = ubicar_etiquetas(pedidos, pantalla)
+    for lugar in lugares:
+        for p in pedidos:
+            assert not se_pisan(lugar, p.zona)
+
+
+def test_etiqueta_de_flecha_va_del_lado_de_la_cola():
+    pantalla = Rect(0, 0, 1000, 800)
+    # Flecha que apunta a la derecha: la etiqueta va a la izquierda de la cola.
+    lugar = ubicar_etiquetas([PedidoDeEtiqueta(Rect(500, 400, 0, 0), 100, 40, lejos_de=(700, 400))], pantalla)[0]
+    assert lugar.x + lugar.ancho <= 500
+    # Apunta hacia arriba: la etiqueta va abajo.
+    lugar = ubicar_etiquetas([PedidoDeEtiqueta(Rect(500, 400, 0, 0), 100, 40, lejos_de=(500, 100))], pantalla)[0]
+    assert lugar.y >= 400
+
+
+def test_etiqueta_en_la_esquina_queda_adentro():
+    pantalla = Rect(0, 0, 1000, 800)
+    lugar = ubicar_etiquetas([PedidoDeEtiqueta(Rect(0, 760, 40, 40), 300, 44)], pantalla)[0]
+    assert lugar.x >= 0 and lugar.y + lugar.alto <= 800
+
+
+def _en_pantalla(m: Marca) -> MarcaEnPantalla:
+    return a_pantalla(m, Escala(1000, 800, 1000, 800), Rect(0, 0, 1000, 800))
+
+
+def test_clic_dentro_o_cerca_de_la_marca():
+    marcas = [_en_pantalla(Marca.recuadro(100, 100, 50, 30)), _en_pantalla(Marca.circulo(500, 500, 20))]
+    assert marca_tocada(marcas, 120, 110) == 0
+    assert marca_tocada(marcas, 100 - 20, 110) == 0  # cerca, dentro de la tolerancia
+    assert marca_tocada(marcas, 510, 490) == 1
+    assert marca_tocada(marcas, 800, 100) is None
+
+
+def test_clic_en_la_punta_de_la_flecha_no_en_la_cola():
+    marcas = [_en_pantalla(Marca.flecha(100, 100, 400, 300))]
+    assert marca_tocada(marcas, 400, 300) == 0
+    assert marca_tocada(marcas, 100, 100) is None
+
+
+def test_clic_en_pasos_pegados_toca_el_mas_cercano():
+    marcas = [_en_pantalla(Marca.paso(1, 300, 300)), _en_pantalla(Marca.paso(2, 340, 300))]
+    assert marca_tocada(marcas, 305, 300) == 0
+    assert marca_tocada(marcas, 338, 302) == 1
+
+
+def test_mover_corre_la_cola_tambien():
+    m = _en_pantalla(Marca.flecha(100, 100, 400, 300))
+    corrida = mover(m, -10, 5)
+    assert corrida.desde == (m.desde[0] - 10, m.desde[1] + 5)
+    assert corrida.rect.x == m.rect.x - 10
+
+
+def test_detector_de_clics():
+    d = DetectorDeClics()
+    assert not d.ver(True)  # venía apretado de antes: no cuenta
+    assert not d.ver(False)
+    assert d.ver(True)
+    assert not d.ver(True)  # sigue apretado
+    assert not d.ver(False)
+    assert d.ver(True)
+    d.reiniciar()
+    assert not d.ver(True)

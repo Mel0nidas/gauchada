@@ -96,9 +96,52 @@ def test_marcas_mal_escritas_se_descartan():
         "marca recuadro 10 20 0 40",  # sin ancho
         "marca recuadro -10 20 30 40",  # negativo
         "marca circulo 10 20 0",  # sin radio
-        "marca flecha 1 2 3 4",  # todavía no existe (T05)
         "marca recuadro diez 20 30 40",
     ]
     r = interpretar("\n".join(malas))
     assert r.marcas == []
     assert r.descartadas == malas
+
+
+# --- T05: flecha, paso, límites ---
+
+
+def test_marca_flecha_y_paso():
+    r = interpretar('marca flecha 10 20 300 400 "Tocá acá"\nmarca paso 1 50 60 "Inicio"\nmarca paso 2 70,5 80\nlisto')
+    assert r.marcas == [
+        Marca.flecha(10, 20, 300, 400, "Tocá acá"),
+        Marca.paso(1, 50, 60, "Inicio"),
+        Marca.paso(2, 70.5, 80, ""),
+    ]
+    assert r.descartadas == []
+    assert r.marcas[1].numero == 1
+
+
+def test_flecha_y_paso_mal_escritos_se_descartan():
+    malas = [
+        "marca flecha 1 2 3",  # falta la punta
+        "marca paso 0 10 10",  # no hay paso cero
+        "marca paso 1 10",  # falta Y
+        "marca paso uno 10 10",
+        "marca paso 123 10 10",  # demasiados pasos
+        'marca flecha 1 2 3 4 "sin cerrar',
+    ]
+    r = interpretar("\n".join(malas))
+    assert r.marcas == []
+    assert r.descartadas == malas
+
+
+def test_como_mucho_cuatro_marcas(caplog):
+    lineas = [f'marca paso {k} {k * 10} 10 "Paso {k}"' for k in range(1, 7)]
+    r = interpretar("\n".join(lineas))
+    assert [m.numero for m in r.marcas] == [1, 2, 3, 4]
+    assert "demasiadas" in caplog.text
+
+
+def test_etiqueta_larga_se_recorta_a_cinco_palabras():
+    r = interpretar('marca recuadro 1 2 3 4 "tocá acá con el botón izquierdo del mouse"')
+    assert r.marcas[0].etiqueta == "tocá acá con el botón"
+
+
+def test_solo_pasos_muestra_aviso():
+    assert texto_para_mostrar('marca paso 1 10 10 "Acá"\nlisto') == textos.MIRA_LA_MARCA
