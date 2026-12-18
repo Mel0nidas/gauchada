@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
-from gauchada import textos
+from gauchada import diagnostico, textos
 from gauchada.motor import ErrorDelMotor, Motor, TipoDeError
 from gauchada.respuestas import texto_para_mostrar
 
@@ -26,7 +26,11 @@ _MENSAJES_DE_ERROR = {
 }
 
 
-def mensaje_de_error(error: ErrorDelMotor) -> str:
+def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
+    if error.tipo is TipoDeError.SIN_SESION:
+        return diagnostico.texto_sin_sesion(familiar)
+    if error.tipo is TipoDeError.SIN_CUPO:
+        return diagnostico.texto_sin_cupo(getattr(error, "vuelve_a", None), familiar)
     return _MENSAJES_DE_ERROR.get(error.tipo, textos.FALLA)
 
 

@@ -17,10 +17,13 @@ import shutil
 import socket
 import subprocess
 import tempfile
+from datetime import datetime
 from enum import Enum
 from importlib import resources
 from pathlib import Path
 from typing import Callable, Protocol
+
+from gauchada import diagnostico
 
 TIEMPO_LIMITE = 30  # segundos
 MODELO_POR_DEFECTO = "haiku"
@@ -30,13 +33,16 @@ class TipoDeError(Enum):
     SIN_INTERNET = "sin_internet"
     DEMORA = "demora"
     FALLA = "falla"
+    SIN_SESION = "sin_sesion"
+    SIN_CUPO = "sin_cupo"
 
 
 class ErrorDelMotor(Exception):
-    def __init__(self, tipo: TipoDeError, detalle: str = ""):
+    def __init__(self, tipo: TipoDeError, detalle: str = "", vuelve_a: datetime | None = None):
         super().__init__(f"{tipo.value}: {detalle}")
         self.tipo = tipo
         self.detalle = detalle
+        self.vuelve_a = vuelve_a  # solo con SIN_CUPO: hora local a la que vuelve, si se sabe
 
 
 class Motor(Protocol):
@@ -136,9 +142,13 @@ class MotorClaudeCode:
         return ErrorDelMotor(tipo, detalle)
 
     def responder(self, pedido: str, ruta_captura: Path) -> str:
+        simulado = diagnostico.simulacion(os.environ.get("GAUCHADA_SIMULAR"))
+        if simulado is not None:
+            # Para probar cada caso sin llamar a Claude ni gastar el cupo.
+            raise ErrorDelMotor(TipoDeError(simulado.tipo), "simulado", simulado.vuelve_a)
         ejecutable = self.ejecutable or shutil.which("claude")
         if not ejecutable:
-            raise ErrorDelMotor(TipoDeError.FALLA, "no se encontró el programa claude")
+            raise ErrorDelMotor(TipoDeError.SIN_SESION, "no se encontró el programa claude")
         comando = self.armar_comando(pedido, ruta_captura, ejecutable)
         opciones = {}
         if os.name == "nt":
@@ -156,9 +166,15 @@ class MotorClaudeCode:
                 )
             except subprocess.TimeoutExpired as e:
                 raise self._error_de_conexion_o(TipoDeError.DEMORA, "tiempo límite") from e
+            except FileNotFoundError as e:
+                raise ErrorDelMotor(TipoDeError.SIN_SESION, f"no está el programa claude: {e}") from e
             except OSError as e:
                 raise ErrorDelMotor(TipoDeError.FALLA, f"no se pudo arrancar claude: {e}") from e
         salida = (proceso.stdout or b"").decode("utf-8", errors="replace")
+        errores = (proceso.stderr or b"").decode("utf-8", errors="replace")
+        motivo = diagnostico.diagnosticar(salida, errores, proceso.returncode)
+        if motivo is not None:
+            raise ErrorDelMotor(TipoDeError(motivo.tipo), f"código de salida {proceso.returncode}", motivo.vuelve_a)
         if proceso.returncode != 0:
             # Con salida JSON, claude puede terminar con código distinto de 0 y aun así
             # explicar el error en la salida; igual se trata como falla.

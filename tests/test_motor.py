@@ -143,7 +143,7 @@ def test_codigo_de_salida_distinto_de_cero_con_internet():
 def test_claude_no_arranca():
     with pytest.raises(ErrorDelMotor) as e:
         motor(EjecutorFalso(excepcion=FileNotFoundError("no está"))).responder("hola", CAPTURA)
-    assert e.value.tipo is TipoDeError.FALLA
+    assert e.value.tipo is TipoDeError.SIN_SESION
 
 
 def test_sin_programa_claude(monkeypatch):
@@ -151,7 +151,7 @@ def test_sin_programa_claude(monkeypatch):
     m = MotorClaudeCode(ejecutar=EjecutorFalso(), instrucciones="x")
     with pytest.raises(ErrorDelMotor) as e:
         m.responder("hola", CAPTURA)
-    assert e.value.tipo is TipoDeError.FALLA
+    assert e.value.tipo is TipoDeError.SIN_SESION
 
 
 def test_salida_con_error():
@@ -174,3 +174,8 @@ def test_salida_rara_en_la_llamada_es_falla():
     with pytest.raises(ErrorDelMotor) as e:
         motor(EjecutorFalso(stdout=b"basura")).responder("hola", CAPTURA)
     assert e.value.tipo is TipoDeError.FALLA
+
+
+@pytest.fixture(autouse=True)
+def sin_simulacion(monkeypatch):
+    monkeypatch.delenv("GAUCHADA_SIMULAR", raising=False)
