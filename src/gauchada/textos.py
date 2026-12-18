@@ -37,7 +37,7 @@ BOTON_ENTENDIDO = "Entendido"
 # T09: abrir programas. {nombre} es el nombre que se pidió.
 NO_ENCONTRE_PROGRAMA = "No encontré {nombre} en tu computadora. No abrí nada."
 NO_PUDE_ABRIR = "No pude abrir {nombre}. Probá de nuevo en un ratito."
-FRENADO = "Me frené. No hice nada más."
+FRENADO = 'Frené. Decime "seguí" cuando quieras.'  # T11
 
 # T10: buscar en internet.
 NO_PUDE_BUSCAR = "No pude abrir la búsqueda. Probá de nuevo en un ratito."

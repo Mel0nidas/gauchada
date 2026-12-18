@@ -107,6 +107,19 @@ class Activacion:
             self._numero += 1  # lo que llegue de un pedido viejo ya no vale
         return cancelado
 
+    def frenar_pedido(self) -> bool:
+        """T11: corta el pedido en curso sin apagar; vuelve a escuchando.
+
+        Lo que llegue del pedido cortado ya no vale. Devuelve True si había uno en curso.
+        """
+        with self._candado:
+            if self.estado is not Estado.TRABAJANDO:
+                return False
+            self.estado = Estado.ESCUCHANDO
+            self._numero += 1
+        self.usar()
+        return True
+
     def revisar(self) -> bool:
         """Llamar seguido (cada segundo). Devuelve True si se apagó por el minuto."""
         restante = self.segundos_restantes()
