@@ -14,6 +14,7 @@ from typing import Callable
 
 from gauchada import diagnostico, textos
 from gauchada.elementos import Elemento, LeerElementos, agregar_elementos, resolver
+from gauchada.acciones import Accion, Ejecutor
 from gauchada.marcas import Escala, Marca, medir_captura
 from gauchada.motor import ErrorDelMotor, Motor, TipoDeError
 from gauchada.respuestas import interpretar, texto_de
@@ -42,6 +43,8 @@ class Resultado:
     escala: Escala | None = None
     # T06: los elementos leídos de Windows junto con la captura (rectángulos en píxeles físicos).
     elementos: list[Elemento] = field(default_factory=list)
+    # T09/T21: lo que hizo el asistente, en palabras y sin contenido, para el historial.
+    acciones: list[str] = field(default_factory=list)
 
 
 def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
@@ -53,12 +56,17 @@ def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
 
 
 def atender_pedido(
-    pedido: str, motor: Motor, capturar: Capturar, leer_elementos: LeerElementos | None = None
+    pedido: str,
+    motor: Motor,
+    capturar: Capturar,
+    leer_elementos: LeerElementos | None = None,
+    ejecutor: Ejecutor | None = None,
 ) -> Resultado:
     """Devuelve siempre un resultado para mostrarle a la persona; nunca levanta.
 
     Con `leer_elementos`, justo después de la captura se leen los elementos de la
     pantalla y viajan en el pedido (T06); si no hay, el pedido sale solo con la captura.
+    Con `ejecutor`, las acciones que pida el modelo se ejecutan (T09).
     """
     pedido = pedido.strip()
     if not pedido:
@@ -106,6 +114,30 @@ def atender_pedido(
             if not respuesta.mensajes:
                 return Resultado(textos.FALLA)
             respuesta.marcas = []
-        return Resultado(texto_de(respuesta, crudo), respuesta.marcas, escala, elementos)
+        resultado = Resultado(texto_de(respuesta, crudo), respuesta.marcas, escala, elementos)
+        if respuesta.acciones:
+            hacer_acciones(respuesta.acciones, ejecutor, resultado)
+        return resultado
     finally:
         shutil.rmtree(carpeta, ignore_errors=True)
+
+
+# --- T09: acciones ---
+
+
+def hacer_acciones(acciones: list[Accion], ejecutor: Ejecutor | None, resultado: Resultado) -> None:
+    """Ejecuta las acciones en orden, en el hilo del pedido, y ajusta lo que se muestra.
+
+    Si una acción sale mal, el mensaje del modelo ("Listo, te abrí...") se reemplaza por
+    uno de error simple. Si la pantalla cambió, las marcas (de la captura vieja) se descartan.
+    """
+    if ejecutor is None:
+        log.warning("Llegaron %d acciones sin ejecutor: no se hace nada", len(acciones))
+        resultado.texto = textos.FALLA
+        return
+    informe = ejecutor.ejecutar(acciones)
+    resultado.acciones = [f"{e.accion.tipo} {e.accion.objetivo}: {e.resultado}" for e in informe.hechas]
+    if informe.cambio_la_pantalla:
+        resultado.marcas = []
+    if informe.mensaje_de_error is not None:
+        resultado.texto = informe.mensaje_de_error

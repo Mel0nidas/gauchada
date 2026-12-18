@@ -33,3 +33,8 @@ AVISO_HISTORIAL = (
     "No guardo fotos de tu pantalla ni tus contraseñas. Y todo se borra solo al mes."
 )
 BOTON_ENTENDIDO = "Entendido"
+
+# T09: abrir programas. {nombre} es el nombre que se pidió.
+NO_ENCONTRE_PROGRAMA = "No encontré {nombre} en tu computadora. No abrí nada."
+NO_PUDE_ABRIR = "No pude abrir {nombre}. Probá de nuevo en un ratito."
+FRENADO = "Me frené. No hice nada más."

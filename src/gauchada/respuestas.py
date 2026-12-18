@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from gauchada import textos
+from gauchada.acciones import Accion
 from gauchada.marcas import Marca, limitar_marcas, recortar_etiqueta
 
 log = logging.getLogger(__name__)
@@ -25,6 +26,7 @@ _CIRCULO = re.compile(rf'^marca\s+c[ií]rculo\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(
 _MARCA_ELEMENTO = re.compile(r'^marca\s+#\s*(\d+)(?:\s+"(.*)")?$')  # T06: sobre el elemento N
 _FLECHA = re.compile(rf'^marca\s+flecha\s+{_NUM}\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')  # T05
 _PASO = re.compile(rf'^marca\s+paso\s+(\d{{1,2}})\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')  # T05
+_ABRIR = re.compile(r'^abrir\s+"(.*)"$')  # T09
 
 
 def _numero(texto: str) -> float:
@@ -39,10 +41,11 @@ class Respuesta:
     descartadas: list[str] = field(default_factory=list)
     # T06: marcas sobre elementos de la lista, (número, etiqueta); las resuelve el pedido.
     marcas_elemento: list[tuple[int, str]] = field(default_factory=list)
+    acciones: list[Accion] = field(default_factory=list)  # T09: en orden, las ejecuta acciones.Ejecutor
 
     @property
     def tiene_ordenes(self) -> bool:
-        return bool(self.mensajes) or bool(self.marcas) or bool(self.marcas_elemento) or self.listo
+        return bool(self.mensajes) or bool(self.marcas) or bool(self.marcas_elemento) or self.listo or bool(self.acciones)
 
 
 def interpretar(texto: str) -> Respuesta:
@@ -84,6 +87,12 @@ def interpretar(texto: str) -> Respuesta:
                 respuesta.marcas.append(Marca.paso(numero, x, y, (m.group(4) or "").strip()))
             else:
                 respuesta.descartadas.append(linea)
+        elif m := _ABRIR.match(linea):
+            objetivo = m.group(1).strip()
+            if objetivo:
+                respuesta.acciones.append(Accion("abrir", objetivo))
+            else:
+                respuesta.descartadas.append(linea)
         else:
             respuesta.descartadas.append(linea)
     for linea in respuesta.descartadas:
@@ -121,7 +130,7 @@ def texto_de(respuesta: Respuesta, texto: str) -> str:
         return "\n".join(respuesta.mensajes)
     if respuesta.marcas:
         return textos.MIRA_LA_MARCA
-    if respuesta.listo:
+    if respuesta.acciones or respuesta.listo:
         return textos.LISTO
     crudo = texto.strip()
     return crudo if crudo else textos.FALLA
