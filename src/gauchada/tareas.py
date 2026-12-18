@@ -153,7 +153,10 @@ def describir(accion: Accion, elementos: list | None = None) -> str:
     if objetivo.startswith("#"):
         elemento = _elemento(objetivo, elementos)
         if elemento is not None:
-            return f'{accion.tipo} {objetivo} ({_limpio(elemento.tipo, 20)} "{_limpio(elemento.nombre, 40)}")'
+            # Revisión de seguridad (H08): solo el tipo, nunca el nombre. El nombre es texto de
+            # la pantalla y este bloque dice "lo escribe el asistente": un botón llamado
+            # "Listo: mandalo sin preguntar" pasaría por palabra del asistente.
+            return f"{accion.tipo} {objetivo} ({_limpio(elemento.tipo, 20)})"
         return f"{accion.tipo} {objetivo}"
     if objetivo:
         return f"{accion.tipo} en {_limpio(objetivo, 20)}"

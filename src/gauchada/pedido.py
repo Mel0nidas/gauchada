@@ -140,7 +140,7 @@ def atender_pedido(
             confirmar = None  # T15: la acción que el modelo pidió confirmar
             if respuesta.confirmacion is not None and respuesta.confirmar_antes is not None:
                 confirmar = {respuesta.confirmar_antes: respuesta.confirmacion}
-            hacer_acciones(respuesta.acciones, ejecutor, resultado, confirmar)
+            hacer_acciones(respuesta.acciones, ejecutor, resultado, confirmar, palabras=pedido)
         return resultado
     finally:
         shutil.rmtree(carpeta, ignore_errors=True)
@@ -168,8 +168,31 @@ def aviso_de_engano(
 # --- T09: acciones ---
 
 
+_PREGUNTASTE = "Le preguntaste:"  # conversacion.PREGUNTASTE: lo escribió el modelo, no la persona
+_TAREA_DESDE = "<<< Tarea de varios pasos"  # tareas.APERTURA ... tareas.CIERRE: lo arma el asistente
+_TAREA_HASTA = "<<< Fin de la tarea >>>"
+
+
+def palabras_de_la_persona(pedido: str) -> str:
+    """H10: el pedido sin lo que no dijo la persona (las preguntas del modelo, el bloque de la tarea)."""
+    lineas, dentro = [], False
+    for linea in (pedido or "").splitlines():
+        limpia = linea.strip()
+        if limpia.startswith(_TAREA_DESDE):
+            dentro = True
+        if not dentro and not limpia.startswith(_PREGUNTASTE):
+            lineas.append(linea)
+        if limpia.startswith(_TAREA_HASTA):
+            dentro = False
+    return "\n".join(lineas)
+
+
 def hacer_acciones(
-    acciones: list[Accion], ejecutor: Ejecutor | None, resultado: Resultado, confirmar: dict[int, str] | None = None
+    acciones: list[Accion],
+    ejecutor: Ejecutor | None,
+    resultado: Resultado,
+    confirmar: dict[int, str] | None = None,
+    palabras: str | None = None,
 ) -> None:
     """Ejecuta las acciones en orden, en el hilo del pedido, y ajusta lo que se muestra.
 
@@ -180,6 +203,8 @@ def hacer_acciones(
         log.warning("Llegaron %d acciones sin ejecutor: no se hace nada", len(acciones))
         resultado.texto = textos.FALLA
         return
+    if palabras is not None:
+        ejecutor.palabras_de_la_persona = palabras_de_la_persona(palabras)  # H10
     if confirmar:
         informe = ejecutor.ejecutar(acciones, elementos=resultado.elementos, escala=resultado.escala, confirmar=confirmar)
     else:

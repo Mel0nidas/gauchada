@@ -162,7 +162,18 @@ class VigiaDelMouse:
       moverlo de a poquito también suma). Un temblor chico de la mano no cuenta;
     - apretar una tecla o un botón del mouse. Lo que ya estaba apretado al tomar la base
       (el Enter o el clic con que se mandó el pedido) no cuenta hasta que se suelte.
-    Lo que se hace dentro de `propio()` no cuenta: al salir se toma la base de nuevo.
+
+    Lo que hace el asistente va dentro de `propio()` (revisión de seguridad, H12): mientras
+    tanto no se mira, y al salir se mira una vez y se separa lo propio de lo de la persona:
+    - teclas: el asistente solo inyecta las de `INYECTABLES` (las letras van como VK_PACKET,
+      Ctrl, las de los atajos, Fin, los botones del mouse del clic). Cualquier otra tecla
+      tocada o apretada (Esc, una letra del teclado físico, el botón del medio) es de la
+      persona y frena.
+    - mouse: el clic y la ruedita dejan el cursor donde estaba. Si al salir está a más de
+      `umbral` de la base de antes (la base NO se vuelve a tomar), la persona lo movió.
+    Lo que queda ciego: que la persona apriete justo una tecla de `INYECTABLES` o un botón
+    del mouse mientras el asistente hace su clic (medio segundo como mucho), o mueva el
+    mouse y lo deje donde estaba. Eso lo cubren el botón de llamada y el "pará".
     """
 
     def __init__(self, leer: Leer | None = None, umbral: float = UMBRAL_PX) -> None:
@@ -172,6 +183,8 @@ class VigiaDelMouse:
         self._base: Lectura | None = None
         self._ignoradas: frozenset[int] = frozenset()
         self._propias = 0
+        self._la_vio = False  # H12: se vio a la persona mientras el asistente actuaba
+        self._declaradas: frozenset[int] = frozenset()  # H12: las teclas de la acción propia en curso
 
     def _mirar(self) -> Lectura | None:
         try:
@@ -185,9 +198,27 @@ class VigiaDelMouse:
             lectura = self._mirar()  # también borra las "tocadas" de antes
             self._base = lectura
             self._ignoradas = lectura.apretadas if lectura is not None else frozenset()
+            self._la_vio = False
+
+    def _mirar_al_salir(self) -> None:
+        """H12: al terminar una acción propia, lo que no pudo hacer el asistente es de la persona."""
+        lectura = self._mirar()  # también borra las "tocadas" de la acción propia
+        if lectura is None or self._base is None:
+            self._base = None  # no se puede saber: `persona_uso` da None y no se sigue
+            return
+        teclas = (lectura.apretadas | lectura.tocadas) - self._ignoradas - self._declaradas
+        lejos = math.hypot(lectura.x - self._base.x, lectura.y - self._base.y) > self.umbral
+        if teclas or lejos:
+            self._la_vio = True
+            log.info("Freno: la persona usó el mouse o el teclado mientras el asistente actuaba")
+        # Lo propio que siga apretado (no debería) no cuenta hasta que se suelte.
+        self._ignoradas = self._ignoradas | (lectura.apretadas & self._declaradas)
+        self._declaradas = frozenset()
 
     def persona_uso(self) -> bool | None:
         with self._candado:
+            if self._la_vio:
+                return True
             if self._propias:
                 return False  # el asistente está moviendo el mouse o escribiendo él mismo
             lectura = self._mirar()
@@ -200,9 +231,16 @@ class VigiaDelMouse:
             return math.hypot(lectura.x - self._base.x, lectura.y - self._base.y) > self.umbral
 
     @contextlib.contextmanager
-    def propio(self) -> Iterator[None]:
-        """Para cuando el asistente mueva el cursor, haga clic o escriba (T12, T13)."""
+    def propio(self, teclas: frozenset[int] | None = None) -> Iterator[None]:
+        """Para cuando el asistente mueva el cursor, haga clic o escriba (T12, T13).
+
+        `teclas`: las que va a inyectar esta acción (si no se dice, todas las `INYECTABLES`).
+        Al salir, cualquier otra tecla que aparezca es de la persona.
+        """
         with self._candado:
+            if not self._propias:
+                self._declaradas = frozenset()
+            self._declaradas = self._declaradas | (INYECTABLES if teclas is None else frozenset(teclas))
             self._propias += 1
         try:
             yield
@@ -210,8 +248,14 @@ class VigiaDelMouse:
             with self._candado:
                 self._propias -= 1
                 if not self._propias:
-                    self.tomar_base()
+                    self._mirar_al_salir()
 
+
+# H12: las únicas teclas que inyecta el asistente (ver clic.py y escribir.py): botones
+# izquierdo y derecho del mouse (pueden estar cambiados para zurdos), Ctrl (y sus lados),
+# las letras de los atajos (C, V, Z, W), Fin y VK_PACKET (las letras que escribe como
+# Unicode). Todo lo demás que aparezca durante una acción propia es de la persona.
+INYECTABLES = frozenset({0x01, 0x02, 0x11, 0xA2, 0xA3, 0x43, 0x56, 0x5A, 0x57, 0x23, 0xE7})
 
 _VK_TODAS = range(0x01, 0xFF)
 
@@ -367,6 +411,9 @@ class Freno:
             log.exception("Falló el freno: no se sigue")
             return False
 
-    def accion_propia(self) -> contextlib.AbstractContextManager[None]:
-        """Envolver con esto lo que mueva el mouse o escriba el asistente mismo (T12, T13)."""
-        return self.vigia.propio()
+    def accion_propia(self, teclas: frozenset[int] | None = None) -> contextlib.AbstractContextManager[None]:
+        """Envolver con esto lo que mueva el mouse o escriba el asistente mismo (T12, T13).
+
+        `teclas`: las que inyecta esta acción (H12); lo demás que pase mientras, es de la persona.
+        """
+        return self.vigia.propio(teclas)

@@ -91,12 +91,26 @@ def _toca(e: Elemento, ancho: int, alto: int) -> bool:
     return e.ancho > 0 and e.alto > 0 and e.x < ancho and e.y < alto and e.x + e.ancho > 0 and e.y + e.alto > 0
 
 
+# H02: qué se queda primero cuando hay más elementos que el tope. 0 primero. El "área de
+# texto" (la página entera de un navegador) también: con ella se sabe que un clic por
+# coordenadas cae sobre la página y no sobre un botón conocido.
+_PRIORIDAD = {
+    "botón": 0, "campo": 0, CAMPO_DE_CONTRASENA: 0, "lista desplegable": 0, "casilla": 0, "opción": 0,
+    "menú": 0, "pestaña": 0, "área de texto": 0,
+    "enlace": 1,
+    "ítem de lista": 2, "ítem": 2, "celda": 2,
+}
+
+
 def elegir(candidatos: Iterable[Elemento], ancho: int, alto: int, maximo: int = MAXIMO) -> list[Elemento]:
     """Se queda con hasta `maximo` elementos visibles en la pantalla principal y los numera.
 
     Descarta los que no tienen tamaño o caen fuera de la pantalla (`ancho` x `alto`
-    físicos) y los repetidos. Si sobran, prioriza los que tienen nombre y están enteros
-    dentro de la pantalla. Conserva el orden en que vinieron (el de la ventana).
+    físicos) y los repetidos. Si sobran, prioriza (H02) los botones, campos y demás
+    controles (aunque no tengan nombre: un ícono sin nombre es justo el que tiene que
+    preguntar), después los enlaces y al final las filas de listas, celdas e ítems; dentro
+    de cada grupo, los que tienen nombre y están enteros dentro de la pantalla. Conserva el
+    orden en que vinieron (el de la ventana).
     """
     vistos: set[tuple] = set()
     validos: list[Elemento] = []
@@ -109,7 +123,11 @@ def elegir(candidatos: Iterable[Elemento], ancho: int, alto: int, maximo: int = 
     if len(validos) > maximo:
         orden = sorted(
             range(len(validos)),
-            key=lambda i: (not validos[i].nombre, not _dentro(validos[i], ancho, alto)),
+            key=lambda i: (
+                _PRIORIDAD.get(validos[i].tipo, 1),
+                not validos[i].nombre,
+                not _dentro(validos[i], ancho, alto),
+            ),
         )
         quedan = sorted(orden[:maximo])
         validos = [validos[i] for i in quedan]

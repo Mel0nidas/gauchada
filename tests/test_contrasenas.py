@@ -423,8 +423,8 @@ def test_atajo_con_el_foco_en_una_contrasena_o_sin_saber_no_se_hace():
         informe = e.ejecutar([Accion("atajo", "ctrl+v")], [], ESCALA)
         assert escritor.pedidos == [] and informe.hechas[0].resultado == "contrasena"
     e, _, escritor, _, _ = ejecutor(foco=False)
-    e.ejecutar([Accion("atajo", "ctrl+v")], [], ESCALA)
-    assert escritor.pedidos == [("atajo", "ctrl+v")]
+    e.ejecutar([Accion("atajo", "ctrl+c")], [], ESCALA)  # pegar pregunta siempre (H04): se prueba con copiar
+    assert escritor.pedidos == [("atajo", "ctrl+c")]
 
 
 def test_bajar_y_abrir_no_miran_el_foco():

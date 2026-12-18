@@ -154,9 +154,18 @@ def interpretar(texto: str) -> Respuesta:
     _solo_aviso_si_engano(respuesta)  # T17
     _acotar_confirmacion(respuesta)  # T15
     for linea in respuesta.descartadas:
-        log.warning("Línea descartada de la respuesta: %r", linea)
+        # H09: solo el tipo de línea y el largo; nunca el texto (puede ser un mensaje privado).
+        log.warning("Línea descartada de la respuesta: %s", tipo_de_linea(linea))
     _acotar_marcas(respuesta)
     return respuesta
+
+
+def tipo_de_linea(linea: str) -> str:
+    """Para el registro: la primera palabra (si es una palabra corta) y el largo, sin el contenido."""
+    primera = (str(linea).strip().split(maxsplit=1) or [""])[0]
+    if not re.fullmatch(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]{1,12}", primera):
+        primera = "?"
+    return f"{primera.lower()} ({len(str(linea))} caracteres)"
 
 
 def _sin_acciones_si_pregunta(respuesta: Respuesta) -> None:

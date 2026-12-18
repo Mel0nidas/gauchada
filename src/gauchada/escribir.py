@@ -46,8 +46,9 @@ from dataclasses import dataclass
 from typing import Callable
 
 from gauchada import textos
-from gauchada.clic import Clicador, Hecho, Rechazo, clic_activado, mismo_elemento, ubicar
+from gauchada.clic import Clicador, Hecho, Rechazo, clic_activado, mismo_elemento, propio_con, ubicar
 from gauchada.elementos import CAMPO_DE_CONTRASENA, Elemento, limpiar_nombre, marca_de_elemento, nombre_de_tipo
+from gauchada.enganos import es_consola  # H04
 from gauchada.marcas import Escala
 
 log = logging.getLogger(__name__)
@@ -112,6 +113,8 @@ def corto(texto: str, largo: int = 80) -> str:
 
 VK_CONTROL = 0x11
 VK_END = 0x23
+VK_PACKET = 0xE7  # así anota Windows las letras que se mandan como Unicode
+_LADOS_DE_CTRL = (0xA2, 0xA3)  # Windows también marca el Ctrl izquierdo o derecho
 
 
 @dataclass(frozen=True)
@@ -273,8 +276,9 @@ class Escritor:
         self.activado = activado
         self.propio_pid = os.getpid() if propio_pid is None else propio_pid
 
-    def _propio(self) -> contextlib.AbstractContextManager:
-        return self.clicador.propio()
+    def _propio(self, teclas: frozenset[int]) -> contextlib.AbstractContextManager:
+        # H12: se le dice al freno qué teclas inyecta esta acción; las demás son de la persona.
+        return propio_con(self.clicador.propio, teclas)
 
     # --- escribir ---
 
@@ -318,11 +322,13 @@ class Escritor:
         ventana = self.sistema.ventana_activa()
         if not ventana:
             return self._no_escribe(Rechazo.CAMBIO, marca, 0, len(limpio))
+        if es_consola(self.sistema.ejecutable_de(ventana)):  # H04: nunca se escribe en una consola
+            return Hecho("rechazado", textos.NO_TOCO_CONSOLA, None, "escribir en una consola")
 
         # Al final de lo que ya hay en el campo (el toque pudo dejar el cursor en el medio).
         if not puede_seguir():
             return Hecho("frenado", textos.FRENADO, detalle="antes de escribir")
-        with self._propio():
+        with self._propio(frozenset({VK_CONTROL, *_LADOS_DE_CTRL, VK_END})):
             self.sistema.teclas((VK_CONTROL, VK_END))
 
         escritas = 0
@@ -332,7 +338,7 @@ class Escritor:
             rechazo = self._revisar_tramo(inicial, ventana)
             if rechazo is not None:
                 return self._no_escribe(rechazo, None, escritas, len(limpio))
-            with self._propio():
+            with self._propio(frozenset({VK_PACKET})):
                 self.sistema.escribir(tramo, PAUSA_LETRA)
             escritas += len(tramo)
         return Hecho("escrito", None, detalle=f"{escritas} caracteres")
@@ -398,7 +404,7 @@ class Escritor:
                 if not puede_seguir():
                     return Hecho("frenado", textos.FRENADO, detalle=f"{toque} de {TOQUES_DE_RUEDA}")
                 self.clicador.dibujar((x, y), False)
-                with self._propio():
+                with self._propio(frozenset()):  # la ruedita no es una tecla
                     self.sistema.rueda(x, y, paso)
                 self.dormir(PAUSA_RUEDA)
         finally:
@@ -418,7 +424,10 @@ class Escritor:
         ventana = self.sistema.ventana_de_adelante()
         if not ventana:
             return Hecho("fallo", textos.ATAJO_NO_PUDE, detalle="sin ventana adelante")
-        if atajo.solo_navegador and not es_navegador(self.sistema.ejecutable_de(ventana)):
+        ejecutable = self.sistema.ejecutable_de(ventana)
+        if es_consola(ejecutable):  # H04: en una consola, pegar ejecuta lo pegado
+            return Hecho("rechazado", textos.NO_TOCO_CONSOLA, detalle=f"{atajo.nombre} en una consola")
+        if atajo.solo_navegador and not es_navegador(ejecutable):
             return Hecho("rechazado", textos.ATAJO_SOLO_NAVEGADOR, detalle=atajo.nombre)
         if not self.sistema.traer_adelante(ventana):
             return Hecho("fallo", textos.ATAJO_NO_PUDE, detalle="no se pudo traer la ventana")
@@ -429,7 +438,7 @@ class Escritor:
             return Hecho("fallo", textos.ATAJO_NO_PUDE, detalle="el foco no está en la ventana")
         if not puede_seguir():
             return Hecho("frenado", textos.FRENADO)
-        with self._propio():
+        with self._propio(frozenset({*atajo.teclas, *_LADOS_DE_CTRL})):
             self.sistema.teclas(atajo.teclas)
         return Hecho("atajo", None, detalle=atajo.nombre)
 

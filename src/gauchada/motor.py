@@ -125,18 +125,29 @@ class MotorClaudeCode:
         self.instrucciones = instrucciones if instrucciones is not None else leer_instrucciones()
 
     def armar_comando(self, pedido: str, ruta_captura: Path, ejecutable: str) -> list[str]:
+        """El comando de Claude Code. Revisión de seguridad (H11): el modelo solo puede leer
+        la carpeta de la captura (una carpeta temporal que no tiene nada más).
+
+        - `--tools Read`: la única herramienta que existe es leer archivos.
+        - Sin `--allowedTools Read` (que dejaba leer cualquier archivo sin preguntar): leer
+          dentro de los directorios de trabajo no necesita permiso; fuera de ellos, sí.
+        - `--permission-prompts none`: lo que pediría permiso se niega solo (nadie contesta).
+        - `--restricted`: confina las herramientas de archivos a los directorios de trabajo
+          (la carpeta vacía donde corre y `--add-dir`, la de la captura) e ignora los
+          archivos de configuración del usuario.
+        """
         return [
             ejecutable,
             "-p",
             armar_pedido(pedido, ruta_captura),
             "--model", self.modelo,
             "--tools", "Read",
-            "--allowedTools", "Read",
             "--add-dir", str(ruta_captura.parent),
+            "--restricted",
+            "--permission-prompts", "none",
             "--strict-mcp-config",
             "--disable-slash-commands",
             "--no-session-persistence",
-            "--setting-sources", "project",
             "--system-prompt", self.instrucciones,
             "--output-format", "json",
         ]

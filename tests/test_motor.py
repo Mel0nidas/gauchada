@@ -66,9 +66,14 @@ def test_armar_comando():
 
     assert valor("--model") == "haiku"
     assert valor("--tools") == "Read"
-    assert valor("--allowedTools") == "Read"
+    # H11: nada de "--allowedTools Read" (dejaba leer cualquier archivo sin preguntar):
+    # se lee solo en la carpeta de la captura y lo demás se niega sin preguntarle a nadie.
+    assert "--allowedTools" not in comando and "--allowed-tools" not in comando
+    assert "--dangerously-skip-permissions" not in comando and "--permission-mode" not in comando
     assert valor("--add-dir") == str(CAPTURA.parent)
-    assert valor("--setting-sources") == "project"
+    assert comando.count("--add-dir") == 1
+    assert "--restricted" in comando
+    assert valor("--permission-prompts") == "none"
     assert valor("--system-prompt") == "INSTRUCCIONES"
     assert valor("--output-format") == "json"
     for bandera in ("--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"):

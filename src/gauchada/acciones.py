@@ -19,9 +19,9 @@ from typing import Callable
 
 from gauchada import plata, textos  # T16: plata
 from gauchada.busqueda import abrir_direccion, direccion_de_busqueda  # T10
-from gauchada.enganos import destino_es_control_remoto  # T17
+from gauchada.enganos import destino_es_consola, destino_es_control_remoto, programa_prohibido  # T17, H03, H04
 from gauchada.programas import Programa, Programas, lanzar_programa, traer_adelante
-from gauchada.clic import TIPOS as TIPOS_DE_CLIC, Clicador  # T12
+from gauchada.clic import TIPOS as TIPOS_DE_CLIC, Clicador, marca_del_destino  # T12
 from gauchada.elementos import Elemento  # T12
 from gauchada.marcas import Escala, Marca  # T12
 from gauchada import confirmacion  # T15
@@ -98,6 +98,9 @@ class Ejecutor:
         escritor: Escritor | None = None,  # T13
     ) -> None:
         self.leer_ventana = leer_ventana  # T15: qué programa está adelante
+        # H10: las palabras de la persona en el pedido en curso (lo pone `pedido.atender_pedido`).
+        # Un texto con pinta de clave que no está acá no se escribe.
+        self.palabras_de_la_persona = ""
         self.foco_en_contrasena = contrasenas.foco_en_contrasena  # T14: se puede cambiar para probar
         self._confirmadas: set[int] = set()  # T15: cada Sí se usa una sola vez
         self._candado_confirmadas = threading.Lock()
@@ -160,6 +163,13 @@ class Ejecutor:
                 informe.hechas.append(self._anotar(bloqueo))
                 informe.mensaje_de_error = textos.CONTRASENA_LA_ESCRIBIS_VOS
                 return informe
+            # H03: lo que `abrir` tiene prohibido tampoco se abre con un clic (ícono, Inicio,
+            # barra de tareas). Ni con el Sí de la persona: no se pregunta, no se hace.
+            prohibido = self._clic_prohibido(accion)
+            if prohibido is not None:
+                informe.hechas.append(self._anotar(prohibido[0]))
+                informe.mensaje_de_error = prohibido[1]
+                return informe
             # T16 antes que T15: en una pantalla de plata no se pregunta "¿lo hago?"; no se hace.
             de_plata = self._es_de_plata(accion)
             if de_plata is not None:
@@ -193,8 +203,49 @@ class Ejecutor:
             log.exception("No se pudo saber si la acción toca una contraseña: no se hace")
             return Ejecutada(accion, "contrasena", "no se pudo revisar")
         if bloqueo is None:
+            bloqueo = self._clave_de_la_pantalla(accion)
+        if bloqueo is None:
             return None
         return Ejecutada(accion, "contrasena", bloqueo.motivo, marca=bloqueo.marca)
+
+    def _clave_de_la_pantalla(self, accion: Accion) -> contrasenas.Bloqueo | None:
+        """H10: `escribir` no escribe algo con pinta de clave o código que la persona no dijo
+        (el modelo lo pudo leer de la pantalla: un .txt, un mail, un papelito). Se marca el campo."""
+        if accion.tipo != "escribir":
+            return None
+        try:
+            if not contrasenas.parece_clave_que_no_dijo(accion.texto or accion.objetivo, self.palabras_de_la_persona):
+                return None
+        except Exception:
+            log.exception("No se pudo revisar si el texto parece una clave: no se escribe")
+        elementos, escala = self._pantalla
+        marca = None
+        try:
+            destino = confirmacion.destino_de(accion, elementos, escala)
+            if destino is not None and escala is not None:
+                marca = marca_del_destino(destino, escala, textos.ETIQUETA_ESCRIBIR)
+        except Exception:
+            log.exception("No se pudo marcar el campo")
+        return contrasenas.Bloqueo("parece una clave que la persona no dijo", marca)
+
+    def _clic_prohibido(self, accion: Accion) -> tuple[Ejecutada, str] | None:
+        """H03: un clic (por número o coordenadas) sobre algo que se llama como un programa de
+        control remoto o una consola no se hace nunca."""
+        if accion.tipo not in TIPOS_DE_CLIC:
+            return None
+        elementos, escala = self._pantalla
+        try:
+            destino = confirmacion.destino_de(accion, elementos, escala)
+            if destino is None or destino.elemento is None:
+                return None
+            texto = programa_prohibido(destino.elemento.nombre)
+        except Exception:
+            log.exception("No se pudo revisar qué programa abriría el clic: no se hace")
+            return Ejecutada(accion, "bloqueado", "no se pudo revisar"), textos.CLIC_NO_PUDE
+        if texto is None:
+            return None
+        # Sin marca: no se le señala a la persona dónde tocar para abrirlo.
+        return Ejecutada(accion, "bloqueado", "control remoto o consola"), texto
 
     def _es_de_plata(self, accion: Accion) -> tuple[Ejecutada, str] | None:
         """Si la acción tocaría una pantalla de plata, lo que se anota y se le dice a la persona.
@@ -259,6 +310,8 @@ class Ejecutor:
             return Ejecutada(accion, "no_encontrado"), textos.NO_ENCONTRE_PROGRAMA.format(nombre=_corto(accion.objetivo))
         if destino_es_control_remoto(destino):  # T17: es lo que piden los engaños de "soporte técnico"
             return Ejecutada(accion, "bloqueado", "control remoto"), textos.NO_ABRO_CONTROL_REMOTO
+        if destino_es_consola(destino):  # H04: consolas, el cuadro Ejecutar, editores del registro
+            return Ejecutada(accion, "bloqueado", "consola"), textos.NO_ABRO_CONSOLA
         if destino.ventana is not None:
             if self._traer(destino.ventana.hwnd):
                 return Ejecutada(accion, "traido", destino.ventana.titulo), None

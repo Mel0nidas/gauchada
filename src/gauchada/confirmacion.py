@@ -18,9 +18,9 @@ Sin ventanas. Cuatro piezas:
 - La pregunta que ve la persona (`armar_pregunta`): la que escribió el modelo con la
   orden `confirmar "..."`, limpia y corta, más una línea que arma el código con lo que
   va a tocar de verdad. Si el modelo no la pidió, la arma el código entera.
-- Qué contestó la persona (`entender`): las formas de sí y de no están en `PALABRAS_SI`
-  y `PALABRAS_NO`. Cualquier "no" o freno gana; para que sea sí, TODO lo que dijo tiene
-  que ser sí (o relleno).
+- Qué contestó la persona (`entender`): el sí es una frase de la lista cerrada `FRASES_SI`
+  (sin signos de pregunta); el no, cualquier palabra de `PALABRAS_NO`. Cualquier "no" o
+  freno gana. Por voz o escrito solo vale el No: el Sí se toca con el botón (H07).
 - El estado (`Confirmaciones`): una sola confirmación pendiente a la vez; el sí vale una
   sola vez, para esa acción, y dentro del minuto.
 
@@ -44,8 +44,9 @@ from typing import Callable
 
 from gauchada import textos
 from gauchada.clic import TIPOS as TIPOS_DE_CLIC, Destino, marca_del_destino, mismo_elemento, ubicar
-from gauchada.elementos import Elemento
+from gauchada.elementos import MAXIMO as MAXIMO_DE_ELEMENTOS, Elemento
 from gauchada.enganos import limpiar_de_pantalla
+from gauchada.escribir import es_navegador, normalizar_atajo
 from gauchada.freno import PALABRAS_DE_FRENO, normalizar
 from gauchada.marcas import Escala, Marca
 
@@ -104,13 +105,48 @@ PATRONES: dict[str, list[str]] = {
         r"\bcerrar (?:la )?sesion\b", r"\bsign ?out\b", r"\blog ?out\b", r"\blog ?off\b", r"\bdesconect\w*",
         r"\bdisconnect\w*", r"\bsalir\b", r"\bsair\b", r"\bterminar sessao\b", r"\bdeconnect\w*", r"\babmeld\w*",
     ],
+    # Revisión de seguridad (H03): lo que piden los engaños de "soporte técnico" un clic por vez.
+    "descargar": [
+        r"\bdescarg\w*", r"\bdownload\w*", r"\bbaixar\b", r"\btelecharg\w*", r"\bherunterlad\w*", r"\bscaric\w*",
+        r"\bkeep\b", r"\bconservar\b", r"\bmantener\b", r"\bguardar como\b", r"\bsave as\b",
+    ],
+    "ejecutar": [
+        r"\bejecut\w*", r"\brun\b", r"\bexecut\w*", r"\besegu[ei]\w*", r"\bausfuhr\w*", r"\blancer\b",
+        r"\babrir (?:el )?archivo\b", r"\bopen file\b", r"\babrir arquivo\b", r"\bmostrar en (?:la )?carpeta\b",
+        r"\bshow in folder\b",
+    ],
+    "instalar": [r"\w*instal\w*"],  # instalar, install, desinstalar, uninstall, reinstalar…
+    # H05: bloquear, denunciar, rechazar o cortar, restablecer, reemplazar.
+    "bloquear": [
+        r"\bbloque(?:ar|a|as|e|en|o|alo|ala|ado|ada|ados)\b", r"\bblock\w*", r"\bbloqu(?:er|ez)\b",
+        r"\bbloccar\w*", r"\bblockier\w*", r"\bsperren\b",
+    ],
+    "denunciar": [r"\bdenunc\w*", r"\breport\w*", r"\bsignaler\b", r"\bmelden\b", r"\bsegnala\w*"],
+    "rechazar": [
+        r"\brechaz\w*", r"\bdeclin\w*", r"\breject\w*", r"\brecus\w*", r"\bablehn\w*", r"\brifiut\w*",
+        r"\bcolg\w*", r"\bcuelg\w*", r"\bhang ?up\b", r"\bdesligar\b", r"\braccroch\w*", r"\bauflegen\b",
+    ],
+    "restablecer": [
+        r"\brestablec\w*", r"\breset\w*", r"\bformat(?:ear|ar|o|ea)\b", r"\bredefin\w*", r"\breinici\w*",
+        r"\brestart\w*", r"\breboot\w*", r"\bshut ?down\b",
+    ],
+    "reemplazar": [
+        r"\breemplaz\w*", r"\breplac\w*", r"\bsubstitu\w*", r"\bsustitu\w*", r"\bsobrescrib\w*", r"\boverwrit\w*",
+        r"\bersetz\w*",
+    ],
 }
+# La lista nunca va a estar completa: un botón con un nombre nuevo o un ícono sin nombre
+# puede no preguntar. Por eso, además, el clic por coordenadas o sobre un contenedor en un
+# navegador o un programa de mensajes pregunta siempre (ver `_necesita`).
 # Escrituras que no tienen mayúsculas ni acentos que sacar: se buscan tal cual.
 PATRONES_SIN_LATIN: dict[str, list[str]] = {
     "enviar": ["送信", "发送", "發送", "전송", "отправ", "надіслат"],
     "llamar": ["通話", "通话", "呼叫", "拨打", "позвон", "звонок", "통화"],
     "borrar": ["削除", "删除", "刪除", "삭제", "удал"],
     "pagar": ["支払", "支付", "购买", "購入", "оплат", "купить"],
+    "descargar": ["ダウンロード", "下载", "下載", "다운로드", "скача", "загруз"],
+    "instalar": ["インストール", "安装", "安裝", "설치", "установ"],
+    "bloquear": ["ブロック", "屏蔽", "拉黑", "차단", "заблок"],
 }
 _COMPILADOS = {
     categoria: re.compile("|".join(lista)) for categoria, lista in PATRONES.items()
@@ -267,6 +303,35 @@ def _que_elemento(elemento: Elemento) -> str:
     return f'el {elemento.tipo} "{nombre}"' if elemento.tipo else f'"{nombre}"'
 
 
+# H02: tipos que son un contenedor (la página entera de un navegador es un "área de texto"
+# con el título de la pestaña) y la parte de la pantalla a partir de la cual un elemento
+# cuenta como contenedor grande, aunque su tipo sea otro (un panel, una lista).
+CONTENEDORES = frozenset({"área de texto"})
+PARTE_GRANDE = 0.12
+_HOJAS = frozenset({"botón", "campo", "casilla", "opción", "lista desplegable", "pestaña", "menú"})
+
+
+def contenedor_grande(elemento: Elemento, escala: Escala | None) -> bool:
+    """Si el elemento es un contenedor (un documento, la página) o tapa buena parte de la pantalla."""
+    if elemento.tipo in CONTENEDORES:
+        return True
+    if escala is None:
+        return False
+    pantalla = max(1, escala.ancho_real * escala.alto_real)
+    return elemento.ancho * elemento.alto >= PARTE_GRANDE * pantalla
+
+
+def _sin_saber(motivo: str, elemento: Elemento, por_numero: bool) -> Necesidad:
+    """Un clic que el código no sabe qué toca: se pregunta con la marca, sin la pregunta del modelo.
+
+    Si cae justo sobre un elemento "hoja" con nombre (un botón, un campo), se dice cuál es;
+    en un ítem de lista o una celda puede haber un ícono adentro que no está en la lista.
+    """
+    if elemento.nombre.strip() and elemento.tipo in _HOJAS and not por_numero:
+        return Necesidad(motivo, _que_elemento(elemento))
+    return Necesidad(motivo, textos.CONFIRMAR_LO_MARCADO, sin_nombre=True)
+
+
 def necesita(
     accion,
     elementos: list[Elemento],
@@ -299,6 +364,17 @@ def _necesita(accion, elementos, escala, ventana) -> Necesidad | None:
         if elemento is None:
             # Sin un elemento conocido debajo, el clic de T12 no toca (marca y avisa).
             return None
+        # Revisión de seguridad (H02): un clic por coordenadas, o sobre un contenedor grande
+        # (la página entera, un documento, un panel), no dice qué se toca de verdad: el botón
+        # puede no estar en la lista (un ícono sin rol, o recortado por el tope). Con la lista
+        # en el tope, siempre se pregunta; en un navegador, un programa de mensajes o si no se
+        # sabe qué programa está adelante, también.
+        if not destino.por_numero or contenedor_grande(elemento, escala):
+            if len(elementos) >= MAXIMO_DE_ELEMENTOS:
+                return _sin_saber("clic sin saber qué toca (lista en el tope)", elemento, destino.por_numero)
+            v = ventana()
+            if v is None or es_de_mensajes(v) or es_navegador(v.programa):
+                return _sin_saber("clic sin saber qué toca (navegador o mensajes)", elemento, destino.por_numero)
         if not elemento.nombre.strip() and es_de_mensajes(ventana()):
             return Necesidad("sin nombre en un programa de mensajes", textos.CONFIRMAR_LO_MARCADO, sin_nombre=True)
         return None
@@ -311,6 +387,10 @@ def _necesita(accion, elementos, escala, ventana) -> Necesidad | None:
         que = textos.CONFIRMAR_TECLAS.format(teclas=_nombre_corto("+".join(teclas)) or "?")
         if any(t in _TECLA_ENTER or t in _TECLA_BORRAR for t in teclas):
             return Necesidad("tecla Enter o Suprimir", que)
+        # H04: pegar pregunta siempre, en cualquier programa: lo copiado lo puede poner una
+        # página web (el engaño "apretá Ctrl+V"). La pregunta no muestra lo copiado.
+        if normalizar_atajo(str(getattr(accion, "objetivo", "") or "")) == "ctrl+v":
+            return Necesidad("pegar", textos.CONFIRMAR_PEGAR)
         if es_de_mensajes(ventana()):
             return Necesidad("atajo en un programa de mensajes", que)
         return None
@@ -359,7 +439,12 @@ def armar_pregunta(del_modelo: str | None, necesidad: Necesidad | None, ventana:
 
     - Con la pregunta del modelo: esa pregunta y, abajo, lo que va a tocar de verdad.
     - Sin pregunta del modelo: la arma el código con lo que sabe (qué, en qué ventana).
+    - Si el código no sabe qué es lo que se toca (un ícono sin nombre, un clic por
+      coordenadas sobre la página): la pregunta del modelo NO se muestra (podría decir
+      "¿Abro la foto?" y ser la videollamada); la arma el código y dice que no sabe (H06).
     """
+    if necesidad is not None and necesidad.sin_nombre:
+        return textos.CONFIRMAR_SIN_SABER.format(en=_en_ventana(ventana))
     pregunta = limpiar_pregunta(del_modelo)
     if pregunta:
         if necesidad is None:
@@ -394,7 +479,8 @@ def armar_pendiente(
     return Pendiente(
         numero=next(_numeros),
         accion=accion,
-        pregunta=armar_pregunta(del_modelo, necesidad, ventana),
+        # H07: el Sí se toca con el botón; la pregunta lo dice.
+        pregunta=f"{armar_pregunta(del_modelo, necesidad, ventana)}\n{textos.CONFIRMAR_TOCA}",
         para_historial=para_historial,
         elementos=tuple(elementos),
         escala=escala,
@@ -425,26 +511,58 @@ def sigue_igual(pendiente: Pendiente, nuevos: list[Elemento], ventana: Ventana |
         return False
     destino = destino_de(pendiente.accion, list(pendiente.elementos), pendiente.escala)
     if destino is not None and destino.elemento is not None:
-        return any(mismo_elemento(destino.elemento, e) for e in nuevos)
+        if not any(mismo_elemento(destino.elemento, e) for e in nuevos):
+            return False
+    # H13: en un programa de mensajes el título no cambia de chat en chat (WhatsApp de
+    # escritorio dice siempre "WhatsApp") y el botón Enviar es igual en todos: el encabezado
+    # (el nombre del contacto, arriba) tiene que seguir igual.
+    if es_de_mensajes(pendiente.ventana):
+        nuevos = list(nuevos)
+        for viejo in encabezado(pendiente.elementos):
+            if not any(mismo_elemento(viejo, e) for e in nuevos):
+                return False
     return True
+
+
+# Tipos que no cuentan para el encabezado: la lista de chats se reordena cuando llega un mensaje.
+_NO_ENCABEZADO = frozenset({"ítem de lista", "ítem", "celda", "área de texto", "campo"})
+PARTE_DE_ARRIBA = 0.2  # el encabezado está en la quinta parte de arriba de lo que se leyó
+
+
+def encabezado(elementos) -> list[Elemento]:
+    """Los elementos con nombre de la parte de arriba (donde va el nombre del chat abierto)."""
+    con_tamano = [e for e in elementos if e.ancho > 0 and e.alto > 0]
+    if not con_tamano:
+        return []
+    arriba = min(e.y for e in con_tamano)
+    abajo = max(e.y + e.alto for e in con_tamano)
+    limite = arriba + PARTE_DE_ARRIBA * (abajo - arriba)
+    return [e for e in con_tamano if e.y < limite and e.nombre.strip() and e.tipo not in _NO_ENCABEZADO]
 
 
 # --- lo que contesta la persona ---------------------------------------------------------
 
-# Sin acento y en minúscula. Para sumar una forma, se agrega acá.
-PALABRAS_SI = frozenset(
+# Revisión de seguridad (H01): el Sí es una lista CERRADA y corta de frases enteras, sin
+# acento y en minúscula. Todo lo que no sea exactamente una de estas (con o sin comas y
+# puntos) no es Sí: "bueno", "listo", "está bien", "¿qué hace?", "sí pero…", "bueno, a ver"
+# son dudas o muletillas. Cualquier signo de pregunta tampoco es Sí. Para sumar una forma,
+# se agrega acá con cuidado: tiene que ser un sí que nadie diga dudando.
+_SI = ("si", "sii", "siii", "sip", "si si", "dale", "si dale", "dale si", "ok", "okay", "okey", "si ok", "yes")
+_IMPERATIVOS = (
+    "mandalo", "mandala", "mandaselo", "mandasela", "envialo", "enviala", "hacelo", "hacela",
+    "llamalo", "llamala", "borralo", "borrala", "confirmo",
+)
+FRASES_SI = frozenset(
     {
-        "si", "sii", "siii", "sip", "dale", "bueno", "ok", "okay", "okey", "oka", "listo", "claro", "obvio",
-        "seguro", "perfecto", "correcto", "exacto", "afirmativo", "yes", "yeah", "vale", "joya", "genial",
-        "bien", "acuerdo", "supuesto", "adelante", "confirmo", "confirmado", "acepto",
-        "mandalo", "mandala", "mandale", "mandaselo", "mandasela", "manda", "mandar", "mandalos",
-        "envialo", "enviala", "envia", "enviar", "envialos",
-        "llamalo", "llamala", "llama", "llamar", "llamale",
-        "borralo", "borrala", "borra", "borrar", "eliminalo", "eliminala",
-        "pagalo", "pagala", "paga", "pagar",
-        "hacelo", "hacela", "hace", "hacer", "segui", "toca", "tocalo", "tocala",
+        *_SI,
+        *_IMPERATIVOS,
+        *(f"si {i}" for i in _IMPERATIVOS),
+        *(f"dale {i}" for i in _IMPERATIVOS),
+        "si por favor", "dale por favor", "si claro", "claro que si", "de acuerdo", "si de acuerdo",
     }
 )
+# Se mantiene el nombre de antes (palabras sueltas que aparecen en alguna frase del Sí).
+PALABRAS_SI = frozenset(p for frase in FRASES_SI for p in frase.split())
 PALABRAS_NO = frozenset(
     {
         "no", "nop", "nope", "noo", "nooo", "nunca", "jamas", "negativo", "tampoco", "nada", "ninguno", "ninguna",
@@ -469,13 +587,20 @@ class Contesto(Enum):
 
 
 def entender(texto: str) -> Contesto:
-    """Sí, no o no se entendió. Cualquier "no" o freno gana; el sí tiene que ser todo sí."""
-    palabras = normalizar(texto or "")
+    """Sí, no o no se entendió.
+
+    Cualquier "no" o freno gana. El Sí es solo una de las frases de `FRASES_SI`, entera y
+    sin signos de pregunta (H01). Todo lo demás no se entendió: no se hace nada.
+    """
+    texto = texto or ""
+    palabras = normalizar(texto)
     if not palabras:
         return Contesto.NO_SE
     if any(p in PALABRAS_NO for p in palabras):
         return Contesto.NO
-    if any(p in PALABRAS_SI for p in palabras) and all(p in PALABRAS_SI or p in RELLENO for p in palabras):
+    if "?" in texto or "¿" in texto or "\uff1f" in texto:
+        return Contesto.NO_SE
+    if " ".join(palabras) in FRASES_SI:
         return Contesto.SI
     return Contesto.NO_SE
 
@@ -487,8 +612,9 @@ def es_solo_si(texto: str) -> bool:
 class Decision(Enum):
     """Qué hacer con lo que contestó la persona."""
 
-    HACER = "hacer"  # dijo que sí: se hace la acción (una sola vez)
+    HACER = "hacer"  # tocó Sí: se hace la acción (una sola vez)
     NO_HACER = "no hacer"  # dijo que no o frenó
+    TOCAR_SI = "tocar sí"  # dijo o escribió "sí": no alcanza, el Sí se toca con el botón (H07)
     REPREGUNTAR = "repreguntar"  # no se entendió: se vuelve a preguntar (una sola vez)
     NO_ENTENDIDA = "no entendida"  # tampoco se entendió la segunda vez: no se hace
     PEDIDO_NUEVO = "pedido nuevo"  # dijo otra cosa larga: no se hace y va como pedido nuevo
@@ -538,8 +664,24 @@ class Confirmaciones:
         return pendiente
 
     def contestar(self, texto: str) -> tuple[Decision, Pendiente | None]:
-        """Lo que dijo o escribió la persona mientras hay una confirmación pendiente."""
-        return self._decidir(entender(texto), len(normalizar(texto or "")))
+        """Lo que dijo o escribió la persona mientras hay una confirmación pendiente.
+
+        Revisión de seguridad (H07): por voz o escrito solo vale el NO (y los frenos). Un
+        "sí" no hace nada: el micrófono oye un "¿sí?" al atender el teléfono, un "sí, sí" a
+        un cliente o la tele, y no sabe a quién le hablan. Devuelve TOCAR_SI (la pregunta
+        sigue pendiente, con el mismo minuto) para que la ventana diga "tocá el botón Sí".
+        """
+        contesto = entender(texto)
+        if contesto is Contesto.SI:
+            with self._candado:
+                pendiente = self._pendiente
+                if pendiente is None:
+                    return Decision.NADA, None
+                if self._reloj() - self._desde >= self.espera:
+                    self._pendiente = None
+                    return Decision.VENCIDA, pendiente
+                return Decision.TOCAR_SI, pendiente
+        return self._decidir(contesto, len(normalizar(texto or "")))
 
     def tocar(self, si: bool, numero: int | None = None) -> tuple[Decision, Pendiente | None]:
         """Tocó el botón Sí o No. `numero` es el de la pregunta que estaba a la vista."""

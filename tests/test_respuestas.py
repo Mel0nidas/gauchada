@@ -21,7 +21,8 @@ def test_lineas_desconocidas_se_descartan_y_se_anotan(caplog):
         r = interpretar('```\ntocar #3\nmensaje "Hola"\n```')
     assert r.mensajes == ["Hola"]
     assert r.descartadas == ["```", "tocar #3", "```"]
-    assert "tocar #3" in caplog.text
+    # H09: se anota el tipo de línea y el largo, nunca el contenido (puede ser un mensaje privado).
+    assert "tocar (8 caracteres)" in caplog.text and "#3" not in caplog.text
 
 
 def test_espacios_y_lineas_vacias():
