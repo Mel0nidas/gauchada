@@ -70,3 +70,11 @@ NO_ABRO_CONTROL_REMOTO = (
     "Ese programa deja que otra persona maneje tu computadora. No lo abrí. "
     "Si alguien te pidió que lo abras, puede ser un engaño: consultalo con tu familiar."
 )
+
+# T12: hacer clic. Cuando no toca, lo dice y (si puede) marca el lugar.
+CLIC_APAGADO = "Eso todavía no lo puedo hacer yo. Te lo marco para que lo toques vos."
+CLIC_CONTRASENA = "Ahí va una contraseña: eso no lo toco yo. Te lo marco."
+CLIC_CAMBIO = "La pantalla cambió justo antes de tocar. No toqué nada. Miro de nuevo."
+CLIC_DUDA = "No estoy seguro de dónde tocar. Te lo marco para que lo toques vos."
+CLIC_NO_PUDE = "No pude tocar eso. No toqué nada."
+ETIQUETA_CLIC = {"clic": "Tocá acá", "doble": "Dos toques acá", "derecho": "Botón derecho acá"}

@@ -18,10 +18,10 @@ def test_varios_mensajes_se_juntan():
 
 def test_lineas_desconocidas_se_descartan_y_se_anotan(caplog):
     with caplog.at_level(logging.WARNING):
-        r = interpretar('```\nclic #3\nmensaje "Hola"\n```')
+        r = interpretar('```\ntocar #3\nmensaje "Hola"\n```')
     assert r.mensajes == ["Hola"]
-    assert r.descartadas == ["```", "clic #3", "```"]
-    assert "clic #3" in caplog.text
+    assert r.descartadas == ["```", "tocar #3", "```"]
+    assert "tocar #3" in caplog.text
 
 
 def test_espacios_y_lineas_vacias():

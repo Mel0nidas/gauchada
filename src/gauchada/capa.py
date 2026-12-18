@@ -63,6 +63,12 @@ LETRA_PASO = 26  # puntos: el número del paso, bien grande
 LARGO_PUNTA = 38  # la punta de la flecha
 ANCHO_PUNTA = 36
 SONDEO_MS = 30  # cada cuánto se mira el botón del mouse mientras hay marcas
+# T12: el cursor del asistente. Grande y de otro color que las marcas y que el mouse de Windows.
+COLOR_CURSOR = "#e6007e"
+ESCALA_CURSOR = 1.6
+# La flecha, con la punta en (0, 0), en píxeles lógicos antes de agrandarla.
+FLECHA_CURSOR = ((0, 0), (0, 34), (9, 26), (15, 40), (22, 37), (16, 24), (27, 24))
+RADIO_TOQUE = 30  # el anillo que se ve cuando toca
 
 _GWL_EXSTYLE = -20
 _WS_EX_TRANSPARENT = 0x00000020
@@ -126,6 +132,8 @@ class Capa(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_NoSystemBackground)
         self.marcas: list[MarcaEnPantalla] = []
+        self.cursor: tuple[float, float] | None = None  # T12: punta del cursor propio, en la ventana
+        self.tocando = False  # T12: dibujar el anillo del toque
         self.excluida = False
         # T05: ver si la persona hizo el paso (clic sobre una marca).
         self._detector = DetectorDeClics()
@@ -170,8 +178,35 @@ class Capa(QWidget):
     def borrar(self) -> None:
         self._sondeo.stop()
         self.marcas = []
+        self.cursor = None  # T12
         self.hide()
         self.update()
+
+    # --- T12: el cursor propio ---
+
+    def mostrar_cursor(self, punto, tocando: bool = False) -> None:
+        """Pone el cursor del asistente en `punto` (píxeles físicos de la pantalla principal).
+
+        None lo esconde. Si no quedan marcas ni cursor, la capa se esconde.
+        """
+        antes = self.cursor
+        if punto is None:
+            self.cursor = None
+            self.tocando = False
+            if not self.marcas:
+                self.hide()
+            self._repintar_cursor(antes)
+            return
+        if self.cursor is None:
+            self._ajustar_a_pantalla()
+        ratio = QGuiApplication.primaryScreen().devicePixelRatio() or 1.0
+        self.cursor = (punto[0] / ratio - self.x(), punto[1] / ratio - self.y())
+        self.tocando = tocando
+        self._repintar_cursor(antes)
+        self._repintar_cursor(self.cursor)
+        if not self.isVisible():
+            self.show()
+        self.raise_()
 
     # --- T05: la persona hizo el paso ---
 
@@ -241,7 +276,35 @@ class Capa(QWidget):
         # Las etiquetas van al final, encima de todo, ubicadas juntas para que no se pisen.
         for texto, lugar in zip(textos, ubicar_etiquetas(pedidos, lienzo, separacion=6)):
             self._dibujar_caja_de_etiqueta(p, texto, lugar, letra)
+        if self.cursor is not None:  # T12: el cursor propio, encima de todo
+            self._dibujar_cursor(p, *self.cursor)
         p.end()
+
+    def _repintar_cursor(self, punto) -> None:
+        """Repinta solo la zona del cursor: repintar toda la pantalla en cada tramo es pesado."""
+        if punto is None:
+            return
+        margen = RADIO_TOQUE + 12
+        lado = 45 * ESCALA_CURSOR + 2 * margen
+        self.update(int(punto[0] - margen), int(punto[1] - margen), int(lado), int(lado))
+
+    def _dibujar_cursor(self, p: QPainter, x: float, y: float) -> None:
+        if self.tocando:
+            for color, ancho in ((COLOR_BORDE, 10), (COLOR_CURSOR, 5)):
+                p.setPen(QPen(QColor(color), ancho))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(QPointF(x, y), RADIO_TOQUE, RADIO_TOQUE)
+        flecha = QPolygonF([QPointF(x + a * ESCALA_CURSOR, y + b * ESCALA_CURSOR) for a, b in FLECHA_CURSOR])
+        lapiz = QPen(QColor(COLOR_BORDE), 7)
+        lapiz.setJoinStyle(Qt.RoundJoin)
+        p.setPen(lapiz)
+        p.setBrush(Qt.NoBrush)
+        p.drawPolygon(flecha)
+        lapiz = QPen(QColor("#ffffff"), 3)
+        lapiz.setJoinStyle(Qt.RoundJoin)
+        p.setPen(lapiz)
+        p.setBrush(QColor(COLOR_CURSOR))
+        p.drawPolygon(flecha)
 
     def _dibujar_flecha(self, p: QPainter, marca: MarcaEnPantalla, lienzo: Rect):
         """Palo con borde negro y punta llena. Devuelve dónde va la etiqueta: junto a la cola."""
