@@ -332,13 +332,9 @@ def test_el_freno_mientras_espera_la_pantalla_corta_la_tarea():
 
 def test_otra_ventana_adelante_despues_de_tocar_para():
     m = Mundo()
-
-    def otra(n):
-        pass
-
     motor = MotorDeGuion(TOCAR_JUAN, TOCAR_JUAN)
     partes = m.partes(motor)
-    lecturas = iter([WHATSAPP, NAVEGADOR, NAVEGADOR, NAVEGADOR])
+    lecturas = iter([WHATSAPP, WHATSAPP, NAVEGADOR, NAVEGADOR, NAVEGADOR])  # al empezar, después de tocar, después de esperar
     partes.leer_ventana = lambda: next(lecturas)
     r, _ = correr(Tarea("llamá a Juan"), partes)
     assert r.texto == textos.TAREA_OTRA_VENTANA and len(motor.pedidos) == 1 and len(m.tocados) == 1
@@ -378,6 +374,19 @@ def test_si_la_pantalla_cambio_antes_del_clic_mira_de_nuevo_una_vez():
     assert m.tocados == [] and len(motor.pedidos) == 2
     assert "cambió justo antes de tocar" in motor.pedidos[1]
     assert r.mirar_de_nuevo is False
+
+
+def test_si_cambio_antes_del_clic_porque_paso_otra_ventana_adelante_no_mira_de_nuevo():
+    m = Mundo()
+
+    def pasa_adelante(n):
+        m.elementos = [BUSCAR, LLAMAR]  # el contacto ya no está donde estaba...
+        m.adelante = NAVEGADOR  # ...porque otra ventana pasó adelante
+
+    motor = MotorDeGuion(TOCAR_JUAN, TOCAR_JUAN, despues=pasa_adelante)
+    r, _ = correr(Tarea("abrí lo de Juan"), m.partes(motor), "abrí lo de Juan")
+    assert m.tocados == [] and len(motor.pedidos) == 1
+    assert r.texto == textos.TAREA_OTRA_VENTANA
 
 
 def test_retomar_despues_de_frenar_lleva_los_pasos():

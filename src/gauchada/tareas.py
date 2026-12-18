@@ -319,8 +319,13 @@ class EjecutorDeTarea:
             self.informe = informe
             return informe
         tocan = any(a.tipo not in plata.NO_TOCAN_LA_PANTALLA for a in acciones)
-        if tocan and tarea.vigilar_ventana and not _misma_ventana(tarea.ventana, _leer(self.leer_ventana)):
-            log.warning("Tarea: cambió el programa de adelante; no se toca")
+        ahora = _leer(self.leer_ventana) if tocan and tarea.vigilar_ventana else None
+        if tocan and tarea.vigilar_ventana and not _misma_ventana(tarea.ventana, ahora):
+            log.warning(
+                "Tarea: cambió el programa de adelante (%s -> %s); no se toca",
+                getattr(tarea.ventana, "exe", None),
+                getattr(ahora, "exe", None),
+            )
             informe = Informe([Ejecutada(acciones[0], "otra_ventana")], textos.TAREA_OTRA_VENTANA)
             self.informe = informe
             return informe
@@ -423,6 +428,8 @@ def correr(tarea: Tarea, partes: Partes, primer_texto: str | None = None) -> tup
     inicio = partes.ahora()
     texto = tarea.texto_para_el_modelo(primer_texto)
     motor = MotorDeTarea(partes.motor, tarea)
+    if tarea.ventana is None:
+        tarea.ventana = _leer(partes.leer_ventana)  # el programa que la persona tenía adelante
     while True:
         tarea.vueltas += 1
         tarea.miradas += 1
@@ -500,7 +507,22 @@ def _entre_vueltas(tarea: Tarea, partes: Partes, base, hechas: list[Ejecutada], 
         return resultado
     despues = _leer(partes.leer_ventana)
     if tocan and not _misma_ventana(antes, despues):
-        log.warning("Tarea: después de la acción cambió el programa de adelante; se para")
+        log.warning(
+            "Tarea: después de la acción cambió el programa de adelante (%s -> %s); se para",
+            getattr(antes, "exe", None),
+            getattr(despues, "exe", None),
+        )
+        resultado.texto = textos.TAREA_OTRA_VENTANA
+        resultado.marcas = []
+        return resultado
+    if not tocan and not abrio and not _misma_ventana(tarea.ventana, despues):
+        # No se hizo nada (la pantalla cambió antes de tocar) y adelante hay otro programa
+        # que el de la tarea: no se mira de nuevo sobre una ventana que no es.
+        log.warning(
+            "Tarea: adelante hay otro programa (%s -> %s); se para",
+            getattr(tarea.ventana, "exe", None),
+            getattr(despues, "exe", None),
+        )
         resultado.texto = textos.TAREA_OTRA_VENTANA
         resultado.marcas = []
         return resultado
