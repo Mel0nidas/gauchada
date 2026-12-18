@@ -57,6 +57,8 @@ AMARILLO = "#ffd400"
 NEGRO = "#111111"
 BLANCO = "#ffffff"
 VERDE = "#0a7a2f"
+ROJO = "#c00000"  # T17: aviso de engaño
+AMARILLO_CLARO = "#fff4c2"
 
 # T02: el botón de llamada con su cartel abajo. Cada estado tiene color, dibujo y texto propios.
 ANCHO_BOTON = 170
@@ -156,6 +158,8 @@ class PanelDelPedido(QWidget):
         )
         fondo = QWidget(self)
         fondo.setObjectName("panel")
+        self.fondo = fondo  # T17: cambia de aspecto con el aviso de engaño
+        self.con_aviso_de_engano = False
         externo = QVBoxLayout(self)
         externo.setContentsMargins(0, 0, 0, 0)
         externo.addWidget(fondo)
@@ -201,7 +205,20 @@ class PanelDelPedido(QWidget):
         self.mensaje.setText(texto)
         self.adjustSize()
 
+    def mostrar_engano(self, si: bool) -> None:
+        """T17: el aviso de engaño se ve distinto: borde rojo grueso, fondo amarillo y letra en negrita."""
+        self.con_aviso_de_engano = si
+        self.fondo.setStyleSheet(
+            f"QWidget#panel {{ background: {AMARILLO_CLARO}; border: 8px solid {ROJO}; border-radius: 16px; }}"
+            f"QLabel {{ color: {NEGRO}; font-size: {LETRA_MENSAJE + 2}pt; font-weight: bold; }}"
+            if si
+            else ""
+        )
+        self.adjustSize()
+
     def esperando(self, si: bool) -> None:
+        if si and self.con_aviso_de_engano:
+            self.mostrar_engano(False)  # T17: un pedido nuevo vuelve al aspecto de siempre
         self.caja.setEnabled(not si)
         self.boton.setEnabled(not si)
         if not si:
@@ -304,6 +321,7 @@ class Asistente:
             return
         self.activacion.tocar_boton()
         self._seguir_conversacion(None)  # T08: cada activación empieza sin hilo
+        self.panel.mostrar_engano(False)  # T17
         self.panel.mostrar_mensaje(textos.BIENVENIDA)
         self.panel.esperando(False)
         self._ubicar()
@@ -476,6 +494,7 @@ class Asistente:
         self.voz.sincronizar()  # escuchando de nuevo: se abre el micrófono
         self.boton.mostrar_estado(self.activacion.estado)
         self.panel.esperando(False)
+        self.panel.mostrar_engano(getattr(resultado, "engano", False) is True)  # T17
         self.panel.mostrar_mensaje(resultado.texto)
         self._ubicar()
         self.capa.mostrar_marcas(resultado.marcas, resultado.escala)

@@ -57,3 +57,16 @@ NO_TE_ENTENDI_EL_PEDIDO = "No te entendí bien. ¿Me lo pedís de otra forma?"
 
 # T07: acompañar paso a paso. Se llegó al tope de pasos.
 ACOMPANAR_TOPE = "Hasta acá te acompañé. Si necesitás más ayuda, pedímela de nuevo."
+
+# T17: engaños en la pantalla. {nombre} y {telefono} son los del familiar en la configuración.
+ENGANO_TITULO = "\u26a0 Esto parece un engaño."
+ENGANO_NO_TOQUES = "No toques nada ahí. No llames a ningún número que diga, no des datos ni instales nada."
+ENGANO_LLAMA = "Si querés, llamá a {nombre} al {telefono}."
+ENGANO_LLAMA_SIN_TELEFONO = "Si querés, llamá a {nombre}."
+ENGANO_LLAMA_SIN_NOMBRE = "Si querés, llamá a tu familiar al {telefono}."
+ENGANO_LLAMA_SIN_CONTACTO = "Si querés, consultalo con alguien de tu familia antes de tocar nada."
+ENGANO_HISTORIAL = "Le avisé que en la pantalla parecía haber un engaño y que no toque nada."
+NO_ABRO_CONTROL_REMOTO = (
+    "Ese programa deja que otra persona maneje tu computadora. No lo abrí. "
+    "Si alguien te pidió que lo abras, puede ser un engaño: consultalo con tu familiar."
+)

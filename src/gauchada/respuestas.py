@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata  # T17
 from dataclasses import dataclass, field, replace
 
-from gauchada import textos
+from gauchada import enganos, textos
 from gauchada.acciones import Accion
 from gauchada.marcas import Marca, limitar_marcas, recortar_etiqueta
 
@@ -29,6 +30,8 @@ _PASO = re.compile(rf'^marca\s+paso\s+(\d{{1,2}})\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")
 _ABRIR = re.compile(r'^abrir\s+"(.*)"$')  # T09
 _BUSCAR = re.compile(r'^buscar\s+"(.*)"$')  # T10
 _PREGUNTA = re.compile(r'^pregunta\s+"(.*)"$')  # T08
+# T17: con o sin texto y aunque venga mal escrita (sin comillas, con dos puntos), cuenta igual.
+_ENGANO = re.compile(r"^enga(?:ñ|n)o(?!\w)(.*)$", re.IGNORECASE)
 
 
 def _numero(texto: str) -> float:
@@ -45,10 +48,11 @@ class Respuesta:
     marcas_elemento: list[tuple[int, str]] = field(default_factory=list)
     acciones: list[Accion] = field(default_factory=list)  # T09: en orden, las ejecuta acciones.Ejecutor
     pregunta: str | None = None  # T08: si duda, pregunta; con pregunta no se hace ninguna acción
+    engano: str | None = None  # T17: avisa un engaño (el texto puede ser ""); con engaño no se hace nada más
 
     @property
     def tiene_ordenes(self) -> bool:
-        return bool(self.mensajes) or bool(self.marcas) or bool(self.marcas_elemento) or self.listo or bool(self.acciones) or bool(self.pregunta)
+        return bool(self.mensajes) or bool(self.marcas) or bool(self.marcas_elemento) or self.listo or bool(self.acciones) or bool(self.pregunta) or self.engano is not None
 
 
 def interpretar(texto: str) -> Respuesta:
@@ -105,9 +109,13 @@ def interpretar(texto: str) -> Respuesta:
                 respuesta.descartadas.append(linea)
         elif (m := _PREGUNTA.match(linea)) and m.group(1).strip() and respuesta.pregunta is None:
             respuesta.pregunta = m.group(1).strip()
+        elif m := _ENGANO.match(unicodedata.normalize("NFC", linea)):  # T17
+            motivo = m.group(1).strip().lstrip(":").strip().strip('"').strip()
+            respuesta.engano = " ".join(filter(None, [respuesta.engano, motivo]))
         else:
             respuesta.descartadas.append(linea)
     _sin_acciones_si_pregunta(respuesta)
+    _solo_aviso_si_engano(respuesta)  # T17
     for linea in respuesta.descartadas:
         log.warning("Línea descartada de la respuesta: %r", linea)
     _acotar_marcas(respuesta)
@@ -121,6 +129,31 @@ def _sin_acciones_si_pregunta(respuesta: Respuesta) -> None:
     for accion in respuesta.acciones:
         respuesta.descartadas.append(f"{accion.tipo} {accion.objetivo!r} (vino con una pregunta)")
     respuesta.acciones = []
+
+
+def _solo_aviso_si_engano(respuesta: Respuesta) -> None:
+    """T17: si el modelo avisa un engaño, de esa respuesta solo queda el aviso.
+
+    Se descartan TODAS las acciones, las marcas, la pregunta y los mensajes (un mensaje
+    podría repetir lo que dice el engaño, como un número para llamar). El aviso que ve la
+    persona lo arma el asistente (`enganos.texto_del_aviso`).
+    """
+    if respuesta.engano is None:
+        return
+    for accion in respuesta.acciones:
+        respuesta.descartadas.append(f"{accion.tipo} {accion.objetivo!r} (vino con un aviso de engaño)")
+    marcas = len(respuesta.marcas) + len(respuesta.marcas_elemento)
+    if marcas:
+        respuesta.descartadas.append(f"{marcas} marcas (vinieron con un aviso de engaño)")
+    if respuesta.pregunta:
+        respuesta.descartadas.append("pregunta (vino con un aviso de engaño)")
+    if respuesta.mensajes:
+        respuesta.descartadas.append(f"{len(respuesta.mensajes)} mensajes (vinieron con un aviso de engaño)")
+    respuesta.acciones = []
+    respuesta.marcas = []
+    respuesta.marcas_elemento = []
+    respuesta.pregunta = None
+    respuesta.mensajes = []
 
 
 def _acotar_marcas(respuesta: Respuesta) -> None:
@@ -148,6 +181,8 @@ def texto_para_mostrar(texto: str) -> str:
 
 def texto_de(respuesta: Respuesta, texto: str) -> str:
     """Como `texto_para_mostrar`, con la respuesta ya interpretada."""
+    if respuesta.engano is not None:  # T17: sin el contacto; `pedido.atender_pedido` lo agrega
+        return enganos.texto_del_aviso(respuesta.engano, None)
     if respuesta.pregunta:  # T08: la pregunta va al final, después de los mensajes
         return "\n".join([*respuesta.mensajes, respuesta.pregunta])
     if respuesta.mensajes:
