@@ -32,12 +32,17 @@ class VozDelPanel(QObject):
         mandar_pedido: Callable[[str], None],
         oido: Oido | None = None,
         reubicar: Callable[[], None] = lambda: None,
+        oir_trabajando: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__()
         self.panel = panel
         self.activacion = activacion
         self.mandar_pedido = mandar_pedido
         self.reubicar = reubicar  # el panel cambia de alto: que siga pegado abajo
+        # T11: si está, el micrófono sigue abierto mientras trabaja, solo para oír un "pará".
+        # Lo que se oye trabajando va acá y nunca se manda como pedido.
+        self.oir_trabajando = oir_trabajando
+        self._oyo_trabajando = False
         self._evento.connect(self._atender, Qt.QueuedConnection)
         self._cargado.connect(self.sincronizar, Qt.QueuedConnection)
         self.oido = oido or Oido(lambda evento, texto: self._evento.emit(evento, texto))
@@ -67,7 +72,17 @@ class VozDelPanel(QObject):
         self._mostrar_aviso("")
 
     def sincronizar(self) -> None:
-        """Micrófono abierto solo si la activación está escuchando."""
+        """Micrófono abierto solo si la activación está escuchando (o trabajando, T11)."""
+        if self.activacion.estado is Estado.TRABAJANDO and self.oir_trabajando is not None:
+            # T11: atento a un "pará". Sin avisos: el panel muestra que está trabajando.
+            self._oyo_trabajando = True
+            if not self.oido.abierto and self.oido.estado is EstadoVoz.LISTA and not self._sin_microfono:
+                self.oido.abrir()
+            return
+        if self._oyo_trabajando:
+            # T11: lo que se empezó a oír trabajando no puede volverse un pedido: se empieza de cero.
+            self._oyo_trabajando = False
+            self.oido.cerrar()
         if self.activacion.estado is not Estado.ESCUCHANDO:
             self.oido.cerrar()
             return
@@ -95,6 +110,15 @@ class VozDelPanel(QObject):
     # --- lo que avisa el oído ---
 
     def _atender(self, evento: Evento, texto: str) -> None:
+        if self.activacion.estado is Estado.TRABAJANDO and self.oir_trabajando is not None:
+            # T11: trabajando solo importa un freno; quien decide es `oir_trabajando`.
+            if evento is Evento.ENTENDI:
+                self.oir_trabajando(texto)
+            elif evento is Evento.SIN_MICROFONO:
+                self._sin_microfono = True
+            if evento in (Evento.ENTENDI, Evento.NO_ENTENDI):
+                self.sincronizar()  # se sigue oyendo (trabajando o, si frenó, escuchando)
+            return
         if self.activacion.estado is not Estado.ESCUCHANDO:
             return  # llegó tarde: ya se apagó o está trabajando
         if evento is Evento.HABLANDO:

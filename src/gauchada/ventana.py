@@ -40,6 +40,7 @@ from gauchada.historial import Historial
 from gauchada.acciones import Ejecutor
 from gauchada.programas import MotorConProgramas, Programas
 from gauchada.voz_ventana import VozDelPanel
+from gauchada.freno import Decision, Freno, VigiaDelMouse, clasificar, pedido_para_seguir
 
 log = logging.getLogger(__name__)
 
@@ -223,7 +224,7 @@ class _Avisador(QObject):
 
 
 class Asistente:
-    def __init__(self, motor: Motor, ejecutor: Ejecutor | None = None) -> None:
+    def __init__(self, motor: Motor, ejecutor: Ejecutor | None = None, vigia: VigiaDelMouse | None = None) -> None:
         self.motor = motor
         self.ejecutor = ejecutor  # T09: hace las acciones (abrir programas)
         self.boton = BotonDeLlamada()
@@ -237,7 +238,16 @@ class Asistente:
         self.activacion = Activacion()
         self.panel.usado.connect(self.activacion.usar)
         # T03: el pedido por voz. El micrófono sigue al estado de la activación.
-        self.voz = VozDelPanel(self.panel, self.activacion, self._mandar_pedido, reubicar=self._ubicar)
+        # T11: el freno. El ejecutor lo consulta antes de cada acción.
+        self.freno = Freno(vigia, vigente=self.activacion.vigente)
+        if ejecutor is not None:
+            ejecutor.puede_seguir = self.freno.puede_seguir
+        self.vigilancia = QTimer()  # mientras trabaja, mira seguido si la persona agarró el mouse
+        self.vigilancia.setInterval(100)
+        self.vigilancia.timeout.connect(self._vigilar_mouse)
+        self.voz = VozDelPanel(
+            self.panel, self.activacion, self._mandar_pedido, reubicar=self._ubicar, oir_trabajando=self._oir_trabajando
+        )
         self.panel.mandar.connect(lambda _texto: self.voz.pedido_escrito())
         # Cada segundo se fija si pasó el minuto sin uso.
         self.reloj = QTimer()
@@ -292,6 +302,9 @@ class Asistente:
 
     def _apagar(self, habia_pedido: bool) -> None:
         """Deja todo apagado. Si había un pedido en curso, termina el proceso de claude."""
+        self.vigilancia.stop()
+        if habia_pedido:
+            self.freno.frenar("botón de llamada")  # T11: no se hace ninguna acción más
         self.voz.sincronizar()  # apagado: se cierra el micrófono
         self.panel.hide()
         self.capa.borrar()
@@ -308,11 +321,64 @@ class Asistente:
             log.info("Pasó el minuto sin uso: se apaga")
             self._apagar(False)
 
+    # T11: el freno
+
+    def _frenar(self, motivo: str) -> None:
+        """Frena: no se hace ninguna acción más del pedido y se espera un "seguí" o un pedido nuevo."""
+        self.freno.frenar(motivo)  # primero esto: el hilo del pedido ya no puede seguir
+        self.vigilancia.stop()
+        if self.activacion.frenar_pedido():
+            cancelar = getattr(self.motor, "cancelar", None)
+            if cancelar is not None:
+                threading.Thread(target=cancelar, name="gauchada-cancelar", daemon=True).start()
+        if not self.activacion.activa:
+            return
+        self.voz.sincronizar()
+        self.boton.mostrar_estado(self.activacion.estado)
+        self.capa.borrar()
+        self.panel.esperando(False)
+        self.panel.mostrar_mensaje(textos.FRENADO)
+        self._ubicar()
+
+    def _oir_trabajando(self, texto: str) -> None:
+        """Lo que se oyó mientras trabajaba: solo puede frenar, nunca es un pedido."""
+        if clasificar(texto, trabajando=True, frenado=self.freno.frenado) is Decision.FRENAR:
+            self._frenar("voz")
+        else:
+            log.info("Se oyó algo mientras trabajaba que no es un freno: se ignora")
+
+    def _vigilar_mouse(self) -> None:
+        if self.activacion.estado is not Estado.TRABAJANDO:
+            self.vigilancia.stop()
+            return
+        if self.freno.persona_uso():  # None (no se sabe) no frena acá; el ejecutor no actúa sin saber
+            self._frenar("mouse o teclado")
+
     def _mandar_pedido(self, pedido: str) -> None:
+        if self.activacion.estado is not Estado.ESCUCHANDO:
+            return  # apagado o ya trabajando: no se manda nada
+        # T11: un "pará" solo frena; un "seguí" retoma lo frenado con la pantalla de ahora.
+        original = pedido
+        decision = clasificar(pedido, trabajando=False, frenado=self.freno.frenado)
+        if decision is Decision.FRENAR:
+            self._frenar("voz o caja")
+            return
+        if decision is Decision.SEGUIR:
+            frenado = self.freno.pedido_frenado
+            if frenado is None:  # no había nada cortado: queda listo para un pedido
+                self.freno.levantar()
+                self.panel.esperando(False)
+                self.panel.mostrar_mensaje(textos.BIENVENIDA)
+                self._ubicar()
+                self.voz.sincronizar()
+                return
+            original, pedido = frenado, pedido_para_seguir(frenado)
         numero = self.activacion.empezar_pedido()
         if numero is None:
             return  # apagado o ya trabajando: no se manda nada
-        self.voz.sincronizar()  # trabajando: se cierra el micrófono
+        self.freno.empezar(numero, original)
+        self.vigilancia.start()
+        self.voz.sincronizar()  # trabajando: el micrófono queda solo atento a un "pará"
         self.boton.mostrar_estado(self.activacion.estado)
         self.capa.borrar()
         self.panel.esperando(True)
@@ -357,6 +423,7 @@ class Asistente:
         capturar = captura_vigilada(self.activacion, numero, capturar)
 
         def trabajar() -> None:
+            self.freno.atender_hilo(numero)  # T11: las acciones de este hilo son de este pedido
             resultado = atender_pedido(pedido, motor, capturar, leer_pantalla, self.ejecutor)
             self.avisador.respuesta.emit(numero, resultado)
 
@@ -365,6 +432,8 @@ class Asistente:
     def _llego_respuesta(self, numero: int, resultado) -> None:
         if not self.activacion.llego_respuesta(numero):
             return  # la persona apagó mientras se esperaba
+        self.vigilancia.stop()
+        self.freno.terminar(numero)
         self._anotar_en_historial(numero, resultado)
         self.voz.sincronizar()  # escuchando de nuevo: se abre el micrófono
         self.boton.mostrar_estado(self.activacion.estado)
