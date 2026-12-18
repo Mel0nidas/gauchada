@@ -25,3 +25,8 @@ BOTON_TRABAJANDO = "Pensando"
 
 # T04: cuando Claude solo marca, sin mensaje.
 MIRA_LA_MARCA = "Mirá lo que te marqué en la pantalla."
+
+# T09: abrir programas. {nombre} es el nombre que se pidió.
+NO_ENCONTRE_PROGRAMA = "No encontré {nombre} en tu computadora. No abrí nada."
+NO_PUDE_ABRIR = "No pude abrir {nombre}. Probá de nuevo en un ratito."
+FRENADO = "Me frené. No hice nada más."

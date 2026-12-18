@@ -34,6 +34,8 @@ from gauchada.motor import Motor, MotorClaudeCode
 from gauchada.pedido import atender_pedido
 from gauchada.notas import MotorConNotas
 from gauchada.panel_familiar import conectar_al_boton
+from gauchada.acciones import Ejecutor
+from gauchada.programas import MotorConProgramas, Programas
 
 log = logging.getLogger(__name__)
 
@@ -198,8 +200,9 @@ class _Avisador(QObject):
 
 
 class Asistente:
-    def __init__(self, motor: Motor) -> None:
+    def __init__(self, motor: Motor, ejecutor: Ejecutor | None = None) -> None:
         self.motor = motor
+        self.ejecutor = ejecutor  # T09: hace las acciones (abrir programas)
         self.boton = BotonDeLlamada()
         self.panel = PanelDelPedido()
         self.capa = Capa()
@@ -315,7 +318,7 @@ class Asistente:
         capturar = captura_vigilada(self.activacion, numero, capturar)
 
         def trabajar() -> None:
-            resultado = atender_pedido(pedido, motor, capturar)
+            resultado = atender_pedido(pedido, motor, capturar, self.ejecutor)
             self.avisador.respuesta.emit(numero, resultado)
 
         threading.Thread(target=trabajar, name="gauchada-pedido", daemon=True).start()
@@ -348,7 +351,9 @@ def main() -> None:
     _preparar_registro()
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
-    asistente = Asistente(MotorConNotas(MotorClaudeCode()))
+    programas = Programas()
+    programas.precargar()  # T09: la lista de programas se lee en segundo plano al arrancar
+    asistente = Asistente(MotorConNotas(MotorConProgramas(MotorClaudeCode(), programas)), Ejecutor(programas))
     asistente.mostrar()
     panel_del_familiar = conectar_al_boton(asistente.boton)  # noqa: F841 (hay que guardar la referencia)
     log.info("Gauchada arrancó")

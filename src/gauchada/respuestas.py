@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field
 
 from gauchada import textos
+from gauchada.acciones import Accion
 from gauchada.marcas import Marca
 
 log = logging.getLogger(__name__)
@@ -21,6 +22,7 @@ _LISTO = re.compile(r"^listo$")
 _NUM = r"(\d+(?:[.,]\d+)?)"
 _RECUADRO = re.compile(rf'^marca\s+recuadro\s+{_NUM}\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')
 _CIRCULO = re.compile(rf'^marca\s+c[ií]rculo\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')
+_ABRIR = re.compile(r'^abrir\s+"(.*)"$')  # T09
 
 
 def _numero(texto: str) -> float:
@@ -33,10 +35,11 @@ class Respuesta:
     listo: bool = False
     marcas: list[Marca] = field(default_factory=list)
     descartadas: list[str] = field(default_factory=list)
+    acciones: list[Accion] = field(default_factory=list)  # T09: en orden, las ejecuta acciones.Ejecutor
 
     @property
     def tiene_ordenes(self) -> bool:
-        return bool(self.mensajes) or bool(self.marcas) or self.listo
+        return bool(self.mensajes) or bool(self.marcas) or self.listo or bool(self.acciones)
 
 
 def interpretar(texto: str) -> Respuesta:
@@ -66,6 +69,12 @@ def interpretar(texto: str) -> Respuesta:
                 respuesta.marcas.append(Marca.circulo(x, y, radio, (m.group(4) or "").strip()))
             else:
                 respuesta.descartadas.append(linea)
+        elif m := _ABRIR.match(linea):
+            objetivo = m.group(1).strip()
+            if objetivo:
+                respuesta.acciones.append(Accion("abrir", objetivo))
+            else:
+                respuesta.descartadas.append(linea)
         else:
             respuesta.descartadas.append(linea)
     for linea in respuesta.descartadas:
@@ -87,7 +96,7 @@ def texto_de(respuesta: Respuesta, texto: str) -> str:
         return "\n".join(respuesta.mensajes)
     if respuesta.marcas:
         return textos.MIRA_LA_MARCA
-    if respuesta.listo:
+    if respuesta.acciones or respuesta.listo:
         return textos.LISTO
     crudo = texto.strip()
     return crudo if crudo else textos.FALLA

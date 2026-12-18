@@ -1,0 +1,128 @@
+"""El ejecutor: el único punto por donde el asistente hace acciones en la computadora.
+
+Cada tipo de acción tiene su función (`abrir`, y más adelante clic, escribir, etc.).
+Antes de cada acción se consulta `puede_seguir()` (el freno de T11; por ahora siempre
+True) y todo lo que se hace queda en `registro`.
+
+T09: `abrir "nombre"` solo puede lanzar un programa del catálogo o traer adelante una
+ventana que ya está abierta. El nombre que manda el modelo se busca en la lista por
+coincidencia exacta; nunca se ejecuta como comando ni se le pasan argumentos.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+from gauchada import textos
+from gauchada.programas import Programa, Programas, lanzar_programa, traer_adelante
+
+log = logging.getLogger(__name__)
+
+
+def _corto(nombre: str, largo: int = 40) -> str:
+    nombre = " ".join(nombre.split())
+    return nombre if len(nombre) <= largo else nombre[: largo - 1] + "…"
+
+
+@dataclass(frozen=True)
+class Accion:
+    """Una acción pedida por el modelo: el tipo ("abrir") y sobre qué."""
+
+    tipo: str
+    objetivo: str
+
+
+@dataclass(frozen=True)
+class Ejecutada:
+    """Una línea del registro de lo que hizo (o no) el ejecutor."""
+
+    accion: Accion
+    resultado: str  # "abierto", "traido", "no_encontrado", "fallo", "frenado", "desconocida"
+    detalle: str = ""
+    hora: float = field(default_factory=time.time)
+
+    @property
+    def salio_bien(self) -> bool:
+        return self.resultado in ("abierto", "traido")
+
+
+@dataclass
+class Informe:
+    """Lo que vuelve de ejecutar las acciones de un pedido."""
+
+    hechas: list[Ejecutada] = field(default_factory=list)
+    mensaje_de_error: str | None = None  # si no es None, reemplaza al mensaje del modelo
+
+    @property
+    def cambio_la_pantalla(self) -> bool:
+        return any(e.salio_bien for e in self.hechas)
+
+
+class Ejecutor:
+    def __init__(
+        self,
+        programas: Programas,
+        lanzar: Callable[[Programa], None] = lanzar_programa,
+        traer: Callable[[int], bool] = traer_adelante,
+        puede_seguir: Callable[[], bool] = lambda: True,
+    ) -> None:
+        self.programas = programas
+        self._lanzar = lanzar
+        self._traer = traer
+        self.puede_seguir = puede_seguir
+        self.registro: list[Ejecutada] = []
+        self._funciones: dict[str, Callable[[Accion], tuple[Ejecutada, str | None]]] = {
+            "abrir": self.abrir,
+        }
+
+    def _anotar(self, hecha: Ejecutada) -> Ejecutada:
+        self.registro.append(hecha)
+        log.info("Acción %s %r: %s %s", hecha.accion.tipo, hecha.accion.objetivo, hecha.resultado, hecha.detalle)
+        return hecha
+
+    def ejecutar(self, acciones: list[Accion]) -> Informe:
+        """Hace las acciones en orden. Si una sale mal, no sigue con las demás."""
+        informe = Informe()
+        for accion in acciones:
+            if not self.puede_seguir():
+                informe.hechas.append(self._anotar(Ejecutada(accion, "frenado")))
+                informe.mensaje_de_error = textos.FRENADO
+                return informe
+            funcion = self._funciones.get(accion.tipo)
+            if funcion is None:
+                informe.hechas.append(self._anotar(Ejecutada(accion, "desconocida")))
+                informe.mensaje_de_error = textos.FALLA
+                return informe
+            try:
+                hecha, error = funcion(accion)
+            except Exception as e:  # nunca se cae el pedido por una acción
+                log.exception("Falló la acción %s", accion)
+                hecha, error = Ejecutada(accion, "fallo", type(e).__name__), textos.FALLA
+            informe.hechas.append(self._anotar(hecha))
+            if error is not None:
+                informe.mensaje_de_error = error
+                return informe
+        return informe
+
+    # --- una función por tipo de acción ---
+
+    def abrir(self, accion: Accion) -> tuple[Ejecutada, str | None]:
+        destino = self.programas.buscar(accion.objetivo)
+        if destino is None:
+            return Ejecutada(accion, "no_encontrado"), textos.NO_ENCONTRE_PROGRAMA.format(nombre=_corto(accion.objetivo))
+        if destino.ventana is not None:
+            if self._traer(destino.ventana.hwnd):
+                return Ejecutada(accion, "traido", destino.ventana.titulo), None
+            # No se abre otro: dos ventanas iguales confunden más que ayudan.
+            return Ejecutada(accion, "fallo", "no se pudo traer la ventana"), textos.NO_PUDE_ABRIR.format(nombre=_corto(accion.objetivo))
+        programa = destino.programa
+        if programa is None or not self.programas.es_del_catalogo(programa):
+            return Ejecutada(accion, "fallo", "fuera del catálogo"), textos.NO_PUDE_ABRIR.format(nombre=_corto(accion.objetivo))
+        try:
+            self._lanzar(programa)
+        except OSError as e:
+            return Ejecutada(accion, "fallo", str(e)), textos.NO_PUDE_ABRIR.format(nombre=_corto(accion.objetivo))
+        return Ejecutada(accion, "abierto", programa.nombre), None

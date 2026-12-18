@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable
 
 from gauchada import diagnostico, textos
+from gauchada.acciones import Accion, Ejecutor
 from gauchada.marcas import Escala, Marca, medir_captura
 from gauchada.motor import ErrorDelMotor, Motor, TipoDeError
 from gauchada.respuestas import interpretar, texto_de
@@ -49,7 +50,7 @@ def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
     return _MENSAJES_DE_ERROR.get(error.tipo, textos.FALLA)
 
 
-def atender_pedido(pedido: str, motor: Motor, capturar: Capturar) -> Resultado:
+def atender_pedido(pedido: str, motor: Motor, capturar: Capturar, ejecutor: Ejecutor | None = None) -> Resultado:
     """Devuelve siempre un resultado para mostrarle a la persona; nunca levanta."""
     pedido = pedido.strip()
     if not pedido:
@@ -82,6 +83,29 @@ def atender_pedido(pedido: str, motor: Motor, capturar: Capturar) -> Resultado:
             if not respuesta.mensajes:
                 return Resultado(textos.FALLA)
             respuesta.marcas = []
-        return Resultado(texto_de(respuesta, crudo), respuesta.marcas, escala)
+        resultado = Resultado(texto_de(respuesta, crudo), respuesta.marcas, escala)
+        if respuesta.acciones:
+            hacer_acciones(respuesta.acciones, ejecutor, resultado)
+        return resultado
     finally:
         shutil.rmtree(carpeta, ignore_errors=True)
+
+
+# --- T09: acciones ---
+
+
+def hacer_acciones(acciones: list[Accion], ejecutor: Ejecutor | None, resultado: Resultado) -> None:
+    """Ejecuta las acciones en orden, en el hilo del pedido, y ajusta lo que se muestra.
+
+    Si una acción sale mal, el mensaje del modelo ("Listo, te abrí...") se reemplaza por
+    uno de error simple. Si la pantalla cambió, las marcas (de la captura vieja) se descartan.
+    """
+    if ejecutor is None:
+        log.warning("Llegaron %d acciones sin ejecutor: no se hace nada", len(acciones))
+        resultado.texto = textos.FALLA
+        return
+    informe = ejecutor.ejecutar(acciones)
+    if informe.cambio_la_pantalla:
+        resultado.marcas = []
+    if informe.mensaje_de_error is not None:
+        resultado.texto = informe.mensaje_de_error
