@@ -17,6 +17,7 @@ Para mover un ticket, se mueve su línea a otra columna. Diseño: `docs/2026-12-
 - [T09](tickets/T09-abrir-programas.md) Abrir programas y pasar de uno a otro
 - [T21](tickets/T21-historial.md) Historial de pedidos y acciones
 - [T10](tickets/T10-buscar-en-internet.md) Buscar en internet
+- [T08](tickets/T08-si-duda-pregunta.md) Si duda, pregunta
 
 ## En revisión
 
@@ -25,7 +26,6 @@ _(vacío)_
 ## En curso
 
 - [T07](tickets/T07-acompanar-paso-a-paso.md) Acompañar: seguir solo hasta terminar · espera a T02, T05, T06
-- [T08](tickets/T08-si-duda-pregunta.md) Si duda, pregunta · espera a T03
 - [T11](tickets/T11-freno-para-mouse-boton.md) Freno: "pará", el mouse o el botón · seguridad · espera a T02, T09
 
 ## Listo para arrancar
