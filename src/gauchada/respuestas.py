@@ -27,6 +27,7 @@ _MARCA_ELEMENTO = re.compile(r'^marca\s+#\s*(\d+)(?:\s+"(.*)")?$')  # T06: sobre
 _FLECHA = re.compile(rf'^marca\s+flecha\s+{_NUM}\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')  # T05
 _PASO = re.compile(rf'^marca\s+paso\s+(\d{{1,2}})\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')  # T05
 _ABRIR = re.compile(r'^abrir\s+"(.*)"$')  # T09
+_BUSCAR = re.compile(r'^buscar\s+"(.*)"$')  # T10
 
 
 def _numero(texto: str) -> float:
@@ -91,6 +92,13 @@ def interpretar(texto: str) -> Respuesta:
             objetivo = m.group(1).strip()
             if objetivo:
                 respuesta.acciones.append(Accion("abrir", objetivo))
+            else:
+                respuesta.descartadas.append(linea)
+        elif m := _BUSCAR.match(linea):
+            objetivo = m.group(1).strip()
+            # T10: una sola búsqueda por respuesta; más pestañas confunden.
+            if objetivo and not any(a.tipo == "buscar" for a in respuesta.acciones):
+                respuesta.acciones.append(Accion("buscar", objetivo))
             else:
                 respuesta.descartadas.append(linea)
         else:
