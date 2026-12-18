@@ -6,6 +6,7 @@ Para mover un ticket, se mueve su línea a otra columna. Diseño: `docs/2026-12-
 ## Hecho
 
 - T00 Prueba corta: la sesión local de Claude entiende una captura y contesta en unos 4 segundos
+- [T01](tickets/T01-esqueleto-boton-pedido-respuesta.md) Esqueleto: botón, pedido escrito y respuesta escrita
 
 ## En revisión
 
@@ -13,7 +14,10 @@ _(vacío)_
 
 ## En curso
 
-- [T01](tickets/T01-esqueleto-boton-pedido-respuesta.md) Esqueleto: botón, pedido escrito y respuesta escrita
+- [T02](tickets/T02-activacion-estados-minuto.md) Activación: estados visibles, minuto y apagado
+- [T04](tickets/T04-primera-marca.md) Primera marca sobre la pantalla
+- [T20](tickets/T20-panel-del-familiar.md) Panel del familiar: cuenta, notas y contacto
+- [T22](tickets/T22-sin-cupo-o-sin-conexion.md) Sin cupo o sin conexión
 
 ## Listo para arrancar
 
@@ -23,9 +27,7 @@ _(vacío)_
 
 ### Etapa 1 · Marcar y explicar
 
-- [T02](tickets/T02-activacion-estados-minuto.md) Activación: estados visibles, minuto y apagado · espera a T01
 - [T03](tickets/T03-hablarle-voz-a-texto.md) Hablarle: el pedido por voz · espera a T02
-- [T04](tickets/T04-primera-marca.md) Primera marca sobre la pantalla · espera a T01
 - [T05](tickets/T05-marcas-completas.md) Marcas completas: flecha, etiqueta y pasos numerados · espera a T04
 - [T06](tickets/T06-marca-exacta-por-elementos.md) Marca exacta sobre botones y campos de Windows · espera a T04
 - [T07](tickets/T07-acompanar-paso-a-paso.md) Acompañar: seguir solo hasta terminar · espera a T02, T05, T06
@@ -53,9 +55,7 @@ _(vacío)_
 
 ### Etapa 5 · Familiar y pasaje a la máquina de papá
 
-- [T20](tickets/T20-panel-del-familiar.md) Panel del familiar: cuenta, notas y contacto · espera a T01
 - [T21](tickets/T21-historial.md) Historial de pedidos y acciones · espera a T20
-- [T22](tickets/T22-sin-cupo-o-sin-conexion.md) Sin cupo o sin conexión · espera a T01
 - [T23](tickets/T23-revision-independiente-de-seguridad.md) Revisión independiente de seguridad · seguridad · espera a T11, T14, T15, T16, T17
 - [T24](tickets/T24-pasaje-a-la-maquina-de-papa.md) Pasaje a la máquina de papá · espera a T20, T22, T23
 
