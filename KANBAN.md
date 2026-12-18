@@ -25,6 +25,8 @@ Para mover un ticket, se mueve su línea a otra columna. Diseño: `docs/2026-12-
 - [T15](tickets/T15-confirmacion-si-no.md) Confirmación con Sí y No antes de enviar, llamar o borrar · seguridad
 - [T16](tickets/T16-banco-y-pagos-solo-guia.md) Banco y pagos: solo explica y marca · seguridad
 - [T13](tickets/T13-escribir-desplazarse-atajos.md) Escribir, desplazarse y usar atajos · apagado hasta la revisión de seguridad
+- [T14](tickets/T14-contrasenas-fuera-de-limites.md) Contraseñas fuera de límites · seguridad
+- [T18](tickets/T18-tarea-de-varios-pasos.md) Tarea de varios pasos hecha por el asistente
 
 ## En revisión
 
@@ -32,8 +34,8 @@ _(vacío)_
 
 ## En curso
 
-- [T14](tickets/T14-contrasenas-fuera-de-limites.md) Contraseñas fuera de límites · seguridad · espera a T06, T13
-- [T18](tickets/T18-tarea-de-varios-pasos.md) Tarea de varios pasos hecha por el asistente · espera a T07, T13, T15
+- [T19](tickets/T19-corregir-en-el-medio.md) Corregirlo mientras trabaja · espera a T03, T18
+- [T23](tickets/T23-revision-independiente-de-seguridad.md) Revisión independiente de seguridad · seguridad · espera a T11, T14, T15, T16, T17
 
 ## Listo para arrancar
 
@@ -52,11 +54,9 @@ _(vacío)_
 
 ### Etapa 4 · Tareas largas
 
-- [T19](tickets/T19-corregir-en-el-medio.md) Corregirlo mientras trabaja · espera a T03, T18
 
 ### Etapa 5 · Familiar y pasaje a la máquina de papá
 
-- [T23](tickets/T23-revision-independiente-de-seguridad.md) Revisión independiente de seguridad · seguridad · espera a T11, T14, T15, T16, T17
 - [T24](tickets/T24-pasaje-a-la-maquina-de-papa.md) Pasaje a la máquina de papá · espera a T20, T22, T23
 
 ## Más adelante

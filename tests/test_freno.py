@@ -334,7 +334,7 @@ APPS = [
     {"nombre": "Excel", "id": "Microsoft.Office.EXCEL.EXE.15"},
 ]
 TRES = [Accion("abrir", "Calculadora"), Accion("abrir", "WhatsApp"), Accion("abrir", "Excel")]
-RESPUESTA_TRES = 'mensaje "Te abro todo"\nabrir "Calculadora"\nabrir "WhatsApp"\nabrir "Excel"'
+RESPUESTA_TRES = 'mensaje "Te abro todo"\nabrir "Calculadora"\nabrir "WhatsApp"\nabrir "Excel"\nlisto'
 
 
 class LanzadorLento:
