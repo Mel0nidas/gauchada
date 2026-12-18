@@ -97,7 +97,6 @@ def test_marcas_mal_escritas_se_descartan():
         "marca recuadro -10 20 30 40",  # negativo
         "marca circulo 10 20 0",  # sin radio
         "marca flecha 1 2 3 4",  # todavía no existe (T05)
-        'marca #3 "Inicio"',  # todavía no existe (T06)
         "marca recuadro diez 20 30 40",
     ]
     r = interpretar("\n".join(malas))
