@@ -113,3 +113,10 @@ CONFIRMACION_HISTORIAL = {
     "freno": "Frenó antes de contestar. No lo hizo.",
     "otra": "Se cortó antes de que contestara. No lo hizo.",
 }
+
+# T16: pantallas de banco, billetera, pago o compra. El asistente no toca nada ahí.
+PLATA_NO_TOCO = "Acá hay plata en juego: en esta pantalla no toco nada yo. Te lo marco para que lo hagas vos."
+PLATA_NO_TOCO_SIN_MARCA = (
+    "Acá hay plata en juego: en esta pantalla no toco nada yo. Si querés, te marco los pasos para que lo hagas vos."
+)
+PLATA_ETIQUETA = "Acá"

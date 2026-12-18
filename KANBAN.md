@@ -23,6 +23,7 @@ Para mover un ticket, se mueve su línea a otra columna. Diseño: `docs/2026-12-
 - [T17](tickets/T17-enganos-y-ordenes-en-pantalla.md) Engaños y órdenes escritas en la pantalla · seguridad
 - [T12](tickets/T12-clic-con-cursor-propio.md) Hacer clic, con un cursor propio lento y visible · apagado hasta T14, T15 y T16
 - [T15](tickets/T15-confirmacion-si-no.md) Confirmación con Sí y No antes de enviar, llamar o borrar · seguridad
+- [T16](tickets/T16-banco-y-pagos-solo-guia.md) Banco y pagos: solo explica y marca · seguridad
 
 ## En revisión
 
@@ -31,7 +32,6 @@ _(vacío)_
 ## En curso
 
 - [T13](tickets/T13-escribir-desplazarse-atajos.md) Escribir, desplazarse y usar atajos · espera a T12
-- [T16](tickets/T16-banco-y-pagos-solo-guia.md) Banco y pagos: solo explica y marca · seguridad · espera a T12
 
 ## Listo para arrancar
 

@@ -19,6 +19,7 @@ NOMBRE_ARCHIVO = "configuracion.json"
 LARGO_MAXIMO_NOTAS = 2000  # caracteres
 LARGO_MAXIMO_NOMBRE = 80
 LARGO_MAXIMO_TELEFONO = 40
+LARGO_MAXIMO_SITIOS = 2000  # T16
 
 
 @dataclass
@@ -27,6 +28,8 @@ class Configuracion:
     nombre_familiar: str = ""
     telefono_familiar: str = ""
     aviso_historial_visto: bool = False  # T21: la persona asistida ya leyó el aviso del historial
+    # T16: bancos, billeteras y pagos que agrega el familiar (uno por renglón; ver plata.py).
+    sitios_de_plata: str = ""
 
     def recortada(self) -> "Configuracion":
         """Copia con cada campo limpio y dentro de su largo máximo."""
@@ -35,6 +38,7 @@ class Configuracion:
             nombre_familiar=" ".join(self.nombre_familiar.split())[:LARGO_MAXIMO_NOMBRE],
             telefono_familiar=" ".join(self.telefono_familiar.split())[:LARGO_MAXIMO_TELEFONO],
             aviso_historial_visto=self.aviso_historial_visto is True,
+            sitios_de_plata=self.sitios_de_plata.strip()[:LARGO_MAXIMO_SITIOS],  # T16
         )
 
 
@@ -60,7 +64,7 @@ def cargar(ruta: Path | None = None) -> Configuracion:
         log.warning("Configuración con forma inesperada; se usan valores vacíos.")
         return Configuracion()
     valores = {}
-    for campo in ("notas", "nombre_familiar", "telefono_familiar"):
+    for campo in ("notas", "nombre_familiar", "telefono_familiar", "sitios_de_plata"):  # T16: sitios
         valor = datos.get(campo, "")
         valores[campo] = valor if isinstance(valor, str) else ""
     valores["aviso_historial_visto"] = datos.get("aviso_historial_visto") is True
