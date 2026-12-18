@@ -102,6 +102,7 @@ En la pantalla de la persona asistida hay un solo botón: el de llamada. No hay 
 ## Restricciones
 
 - Windows 10/11. Mac quizá más adelante.
+- **La computadora puede estar en cualquier idioma** (español, inglés u otro). Nada puede depender de cómo se llaman los programas, menús o botones en un idioma: se reconocen por lo que Windows informa y por lo que se ve, no por nombres fijos. El asistente le habla siempre en español rioplatense a la persona, y cuando nombra algo de la pantalla lo nombra como está escrito ahí.
 - Cada persona usa su propia cuenta de Claude (papá tiene plan Pro). Uso personal; si se publica, licencia libre y sin fines comerciales.
 - El cupo del plan Pro se comparte con lo que la persona charle con Claude. Que el asistente actúe paso a paso gasta más cupo que solo guiar.
 

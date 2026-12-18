@@ -96,7 +96,7 @@ def en_lista(texto: str, largo: int) -> str:
 
 
 _NO_ES_PROGRAMA = re.compile(
-    r"\b(uninstall\w*|unins\d*|desinstal\w*|remove|readme|read me|leame|release notes|"
+    r"\b(uninstall\w*|unins\d*|desinstal\w*|desinstall\w*|disinstall\w*|deinstall\w*|remove|readme|read me|leame|release notes|"
     r"notas de la version|license|licencia|documentation|documentacion|website|web site|"
     r"sitio web|pagina web|home ?page|faqs?|manuals?|support|soporte|on the web)\b"
 )

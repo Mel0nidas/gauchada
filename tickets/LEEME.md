@@ -4,6 +4,7 @@ Esto lo lee cada agente antes de empezar. El qué y el porqué están en `docs/2
 
 ## Reglas de trabajo
 
+- La computadora de la persona puede estar en cualquier idioma. No se escriben en el código nombres de programas, menús, botones ni títulos de ventana en un idioma fijo (ni "Start", ni "Inicio", ni "Calculator"): se usan identificadores de Windows que no cambian con el idioma, o se deja que el modelo lo resuelva mirando la pantalla y las listas. Los ejemplos de las instrucciones al modelo tienen que aclarar que los nombres reales pueden venir en otro idioma.
 - Un ticket es una rebanada completa: al terminar tiene que haber algo nuevo que se vea andando en pantalla. No se entregan capas sueltas.
 - Cada agente trabaja en su propia copia del proyecto (rama o carpeta aparte). El coordinador revisa el `git diff` y es quien integra.
 - Hacer solo lo que pide el ticket. Lo que quede afuera se anota al final del ticket, no se arregla de paso.
