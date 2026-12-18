@@ -27,6 +27,7 @@ Para mover un ticket, se mueve su línea a otra columna. Diseño: `docs/2026-12-
 - [T13](tickets/T13-escribir-desplazarse-atajos.md) Escribir, desplazarse y usar atajos · apagado hasta la revisión de seguridad
 - [T14](tickets/T14-contrasenas-fuera-de-limites.md) Contraseñas fuera de límites · seguridad
 - [T18](tickets/T18-tarea-de-varios-pasos.md) Tarea de varios pasos hecha por el asistente
+- [T19](tickets/T19-corregir-en-el-medio.md) Corregirlo mientras trabaja
 
 ## En revisión
 
@@ -34,8 +35,7 @@ _(vacío)_
 
 ## En curso
 
-- [T19](tickets/T19-corregir-en-el-medio.md) Corregirlo mientras trabaja · espera a T03, T18
-- [T23](tickets/T23-revision-independiente-de-seguridad.md) Revisión independiente de seguridad · seguridad · espera a T11, T14, T15, T16, T17
+- [T23](tickets/T23-revision-independiente-de-seguridad.md) Revisión independiente de seguridad · seguridad · informe listo, arreglando 13 hallazgos
 
 ## Listo para arrancar
 
