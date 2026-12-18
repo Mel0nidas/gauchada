@@ -29,6 +29,8 @@ _PASO = re.compile(rf'^marca\s+paso\s+(\d{{1,2}})\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")
 _ABRIR = re.compile(r'^abrir\s+"(.*)"$')  # T09
 _BUSCAR = re.compile(r'^buscar\s+"(.*)"$')  # T10
 _PREGUNTA = re.compile(r'^pregunta\s+"(.*)"$')  # T08
+# T12: clic, doble o derecho sobre el elemento N de la lista o sobre X Y de la captura.
+_CLIC = re.compile(rf"^(clic|doble|derecho)\s+(?:#\s*(\d+)|{_NUM}\s+{_NUM})$")
 
 
 def _numero(texto: str) -> float:
@@ -101,6 +103,13 @@ def interpretar(texto: str) -> Respuesta:
             # T10: una sola búsqueda por respuesta; más pestañas confunden.
             if objetivo and not any(a.tipo == "buscar" for a in respuesta.acciones):
                 respuesta.acciones.append(Accion("buscar", objetivo))
+            else:
+                respuesta.descartadas.append(linea)
+        elif m := _CLIC.match(linea):
+            objetivo = f"#{m.group(2)}" if m.group(2) else f"{m.group(3)} {m.group(4)}"
+            # T12: un solo clic por respuesta: después del clic la pantalla ya es otra.
+            if not any(a.tipo in ("clic", "doble", "derecho") for a in respuesta.acciones):
+                respuesta.acciones.append(Accion(m.group(1), objetivo))
             else:
                 respuesta.descartadas.append(linea)
         elif (m := _PREGUNTA.match(linea)) and m.group(1).strip() and respuesta.pregunta is None:

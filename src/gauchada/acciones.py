@@ -19,6 +19,9 @@ from typing import Callable
 from gauchada import textos
 from gauchada.busqueda import abrir_direccion, direccion_de_busqueda  # T10
 from gauchada.programas import Programa, Programas, lanzar_programa, traer_adelante
+from gauchada.clic import TIPOS as TIPOS_DE_CLIC, Clicador  # T12
+from gauchada.elementos import Elemento  # T12
+from gauchada.marcas import Escala, Marca  # T12
 
 log = logging.getLogger(__name__)
 
@@ -44,10 +47,11 @@ class Ejecutada:
     resultado: str  # "abierto", "traido", "no_encontrado", "fallo", "frenado", "desconocida"
     detalle: str = ""
     hora: float = field(default_factory=time.time)
+    marca: Marca | None = None  # T12: si no tocó, la marca del lugar para que toque la persona
 
     @property
     def salio_bien(self) -> bool:
-        return self.resultado in ("abierto", "traido", "buscado")
+        return self.resultado in ("abierto", "traido", "buscado", "clic")
 
 
 @dataclass
@@ -61,6 +65,16 @@ class Informe:
     def cambio_la_pantalla(self) -> bool:
         return any(e.salio_bien for e in self.hechas)
 
+    @property
+    def marcas(self) -> list[Marca]:
+        """T12: los lugares que el asistente no tocó y le marca a la persona."""
+        return [e.marca for e in self.hechas if e.marca is not None]
+
+    @property
+    def mirar_de_nuevo(self) -> bool:
+        """T12: la pantalla cambió justo antes de un clic; hay que volver a mirar."""
+        return any(e.resultado == "cambio" for e in self.hechas)
+
 
 class Ejecutor:
     def __init__(
@@ -70,7 +84,10 @@ class Ejecutor:
         traer: Callable[[int], bool] = traer_adelante,
         puede_seguir: Callable[[], bool] = lambda: True,
         abrir_busqueda: Callable[[str], None] = abrir_direccion,  # T10
+        clicador: Clicador | None = None,  # T12
     ) -> None:
+        self.clicador = clicador or Clicador()  # T12
+        self._pantalla: tuple[list[Elemento], Escala | None] = ([], None)  # T12: la de la captura
         self._abrir_busqueda = abrir_busqueda
         self.programas = programas
         self._lanzar = lanzar
@@ -80,6 +97,7 @@ class Ejecutor:
         self._funciones: dict[str, Callable[[Accion], tuple[Ejecutada, str | None]]] = {
             "abrir": self.abrir,
             "buscar": self.buscar,  # T10
+            **{tipo: self.clic for tipo in TIPOS_DE_CLIC},  # T12: clic, doble, derecho
         }
 
     def _anotar(self, hecha: Ejecutada) -> Ejecutada:
@@ -87,8 +105,14 @@ class Ejecutor:
         log.info("Acción %s %r: %s %s", hecha.accion.tipo, hecha.accion.objetivo, hecha.resultado, hecha.detalle)
         return hecha
 
-    def ejecutar(self, acciones: list[Accion]) -> Informe:
-        """Hace las acciones en orden. Si una sale mal, no sigue con las demás."""
+    def ejecutar(
+        self, acciones: list[Accion], elementos: list[Elemento] | None = None, escala: Escala | None = None
+    ) -> Informe:
+        """Hace las acciones en orden. Si una sale mal, no sigue con las demás.
+
+        T12: `elementos` y `escala` son los de la captura que vio el modelo (para el clic).
+        """
+        self._pantalla = (list(elementos or []), escala)
         informe = Informe()
         for accion in acciones:
             if not self.puede_seguir():
@@ -143,3 +167,13 @@ class Ejecutor:
         except (OSError, ValueError) as e:
             return Ejecutada(accion, "fallo", str(e)), textos.NO_PUDE_BUSCAR
         return Ejecutada(accion, "buscado"), None
+
+    def clic(self, accion: Accion) -> tuple[Ejecutada, str | None]:
+        """T12: clic, doble clic o clic derecho sobre `#N` o `X Y`, con el cursor propio.
+
+        Apagado por defecto (ver clic.py): sin GAUCHADA_CLIC=1 no toca nada y marca el lugar.
+        El freno se consulta entre tramo y tramo del viaje del cursor y justo antes del clic.
+        """
+        elementos, escala = self._pantalla
+        hecho = self.clicador.hacer(accion.tipo, accion.objetivo, elementos, escala, self.puede_seguir)
+        return Ejecutada(accion, hecho.resultado, hecho.detalle, marca=hecho.marca), hecho.texto

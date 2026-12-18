@@ -44,6 +44,7 @@ from gauchada.voz_ventana import VozDelPanel
 from gauchada.conversacion import Conversacion
 from gauchada.acompanar import CADA_CUANTO, Acompanamiento, Decision, Vigia, muestra_de_pantalla
 from gauchada.freno import Decision as DecisionDeFreno, Freno, VigiaDelMouse, clasificar, pedido_para_seguir
+from gauchada.clic import pedido_para_reintentar  # T12
 
 log = logging.getLogger(__name__)
 
@@ -224,6 +225,7 @@ class _Avisador(QObject):
     """Lleva la respuesta del hilo de trabajo a la ventana."""
 
     respuesta = Signal(int, object)  # número de pedido y pedido.Resultado
+    cursor = Signal(object, bool)  # T12: el cursor propio (punto físico o None, si está tocando)
 
 
 class Asistente:
@@ -245,6 +247,15 @@ class Asistente:
         self.freno = Freno(vigia, vigente=self.activacion.vigente)
         if ejecutor is not None:
             ejecutor.puede_seguir = self.freno.puede_seguir
+        # T12: el clic. Lo que mueva el mouse va dentro de `accion_propia`; el cursor propio
+        # se dibuja en la capa (la señal lo lleva del hilo del pedido a la ventana).
+        self.avisador.cursor.connect(self.capa.mostrar_cursor)
+        self._reintentos_de_clic = 0
+        clicador = getattr(ejecutor, "clicador", None)
+        if clicador is not None:
+            clicador.propio = self.freno.accion_propia
+            clicador.frenar = self.freno.frenar
+            clicador.dibujar = self.avisador.cursor.emit
         self.vigilancia = QTimer()  # mientras trabaja, mira seguido si la persona agarró el mouse
         self.vigilancia.setInterval(100)
         self.vigilancia.timeout.connect(self._vigilar_mouse)
@@ -405,6 +416,7 @@ class Asistente:
         # T07: un pedido nuevo de la persona empieza un acompañamiento nuevo.
         self._dejar_de_mirar()
         if not seguimiento:
+            self._reintentos_de_clic = 0  # T12
             # Si está contestando una pregunta, el acompañamiento conserva el pedido original.
             if self.conversacion.esperando_respuesta and self.conversacion.pedido:
                 self.acompanamiento = Acompanamiento(f"{self.conversacion.pedido} (después aclaró: {original})")
@@ -469,6 +481,7 @@ class Asistente:
     def _llego_respuesta(self, numero: int, resultado) -> None:
         if not self.activacion.llego_respuesta(numero):
             return  # la persona apagó mientras se esperaba
+        en_curso = self._pedido_en_curso  # T12: por si hay que mirar de nuevo
         self._seguir_conversacion(resultado)
         self.vigilancia.stop()
         self.freno.terminar(numero)
@@ -483,6 +496,19 @@ class Asistente:
         self.boton.raise_()
         self.panel.raise_()
         self._acompanar(resultado)  # T07
+        if en_curso is not None and en_curso[0] == numero:
+            self._mirar_de_nuevo_tras_clic(resultado, en_curso[1])  # T12
+
+    # T12: la pantalla cambió justo antes de un clic
+
+    def _mirar_de_nuevo_tras_clic(self, resultado, pedido: str) -> None:
+        """No se tocó nada porque la pantalla cambió: se mira de nuevo una sola vez, solo."""
+        if not getattr(resultado, "mirar_de_nuevo", False) or self._reintentos_de_clic >= 1:
+            return
+        if self.conversacion.esperando_respuesta:
+            return
+        self._reintentos_de_clic += 1
+        QTimer.singleShot(800, lambda: self._mandar_pedido(pedido_para_reintentar(pedido), seguimiento=True))
 
     # T08: si duda, pregunta
 

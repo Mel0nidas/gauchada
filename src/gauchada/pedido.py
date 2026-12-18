@@ -47,6 +47,8 @@ class Resultado:
     acciones: list[str] = field(default_factory=list)
     # T08: si el modelo dudó, la pregunta que le hizo a la persona (ya está en `texto`).
     pregunta: str | None = None
+    # T12: la pantalla cambió justo antes de un clic (no se tocó): hay que mirar de nuevo.
+    mirar_de_nuevo: bool = False
 
 
 def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
@@ -138,9 +140,12 @@ def hacer_acciones(acciones: list[Accion], ejecutor: Ejecutor | None, resultado:
         log.warning("Llegaron %d acciones sin ejecutor: no se hace nada", len(acciones))
         resultado.texto = textos.FALLA
         return
-    informe = ejecutor.ejecutar(acciones)
+    informe = ejecutor.ejecutar(acciones, elementos=resultado.elementos, escala=resultado.escala)
     resultado.acciones = [f"{e.accion.tipo} {e.accion.objetivo}: {e.resultado}" for e in informe.hechas]
     if informe.cambio_la_pantalla:
         resultado.marcas = []
+    elif informe.marcas and resultado.escala is not None:
+        resultado.marcas.extend(informe.marcas)  # T12: lo que no tocó, se lo marca a la persona
+    resultado.mirar_de_nuevo = informe.mirar_de_nuevo  # T12
     if informe.mensaje_de_error is not None:
         resultado.texto = informe.mensaje_de_error
