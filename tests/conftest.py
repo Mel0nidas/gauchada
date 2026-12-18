@@ -24,3 +24,15 @@ def pantalla_comun(monkeypatch):
 
     monkeypatch.setattr(plata, "leer_ventana_de_adelante", lambda: Ventana(4242, "Sin título - Bloc de notas", r"c:\windows\notepad.exe"))
     monkeypatch.setattr(plata, "leer_direccion", lambda hwnd, tiempo_limite=1.0: None)
+
+
+@pytest.fixture(autouse=True)
+def sin_contrasenas_de_verdad(monkeypatch):
+    """T14: ningún test lee el foco ni los campos reales; cada test empieza sin zonas recordadas."""
+    from gauchada import acciones, contrasenas
+
+    contrasenas.olvidar()
+    monkeypatch.setattr(contrasenas, "foco_en_contrasena", lambda: False)
+    monkeypatch.setattr(contrasenas, "leer_zonas", lambda tiempo_limite=1.0: contrasenas.Lectura(()))
+    yield
+    contrasenas.olvidar()

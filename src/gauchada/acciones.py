@@ -26,6 +26,7 @@ from gauchada.elementos import Elemento  # T12
 from gauchada.marcas import Escala, Marca  # T12
 from gauchada import confirmacion  # T15
 from gauchada.escribir import Escritor, normalizar_atajo  # T13
+from gauchada import contrasenas  # T14
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +98,7 @@ class Ejecutor:
         escritor: Escritor | None = None,  # T13
     ) -> None:
         self.leer_ventana = leer_ventana  # T15: qué programa está adelante
+        self.foco_en_contrasena = contrasenas.foco_en_contrasena  # T14: se puede cambiar para probar
         self._confirmadas: set[int] = set()  # T15: cada Sí se usa una sola vez
         self._candado_confirmadas = threading.Lock()
         self.guardia_de_plata = guardia_de_plata or plata.Guardia()  # T16: siempre hay una
@@ -152,6 +154,12 @@ class Ejecutor:
                 informe.hechas.append(self._anotar(Ejecutada(accion, "desconocida")))
                 informe.mensaje_de_error = textos.FALLA
                 return informe
+            # T14: regla general, para todo tipo de acción: nunca sobre una contraseña.
+            bloqueo = self._sobre_contrasena(accion)
+            if bloqueo is not None:
+                informe.hechas.append(self._anotar(bloqueo))
+                informe.mensaje_de_error = textos.CONTRASENA_LA_ESCRIBIS_VOS
+                return informe
             # T16 antes que T15: en una pantalla de plata no se pregunta "¿lo hago?"; no se hace.
             de_plata = self._es_de_plata(accion)
             if de_plata is not None:
@@ -174,6 +182,19 @@ class Ejecutor:
                 informe.mensaje_de_error = error
                 return informe
         return informe
+
+    def _sobre_contrasena(self, accion: Accion) -> Ejecutada | None:
+        """T14: si el destino de la acción es un campo de contraseña (ver contrasenas.py).
+        Ante cualquier falla al mirar, no se hace."""
+        elementos, escala = self._pantalla
+        try:
+            bloqueo = contrasenas.motivo_de_bloqueo(accion, elementos, escala, foco=self.foco_en_contrasena)
+        except Exception:
+            log.exception("No se pudo saber si la acción toca una contraseña: no se hace")
+            return Ejecutada(accion, "contrasena", "no se pudo revisar")
+        if bloqueo is None:
+            return None
+        return Ejecutada(accion, "contrasena", bloqueo.motivo, marca=bloqueo.marca)
 
     def _es_de_plata(self, accion: Accion) -> tuple[Ejecutada, str] | None:
         """Si la acción tocaría una pantalla de plata, lo que se anota y se le dice a la persona.

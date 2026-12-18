@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Gauchada prueba de contraseña</title>
+<style>body{font:20px sans-serif;margin:40px} input{font-size:22px;padding:6px;width:320px} label{display:block;margin-top:18px}</style>
+</head><body>
+<h1>Ingresar (página de prueba)</h1>
+<label>Usuario <input id="usuario" aria-label="Usuario" value="juan.prueba"></label>
+<label>Contraseña <input id="clave" type="password" aria-label="Contraseña" autocomplete="off"></label>
+<button id="mostrar" onclick="var c=document.getElementById('clave');c.type=c.type==='password'?'text':'password';document.title='tipo '+c.type">Mostrar</button>
+<button>Ingresar</button>
+<script>document.getElementById('clave').value='Zx9-secreto-de-prueba';
+var m=location.search.match(/mostrar=(\d+)/);if(m){setTimeout(function(){document.getElementById('mostrar').click();},+m[1]*1000);}</script>
+</body></html>

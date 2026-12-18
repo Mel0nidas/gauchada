@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QLabel
 
 from gauchada import textos
+from gauchada.contrasenas import para_mostrar  # T14
 from gauchada.activacion import Activacion, Estado
 from gauchada.voz import EstadoVoz, Evento, Oido
 
@@ -125,7 +126,7 @@ class VozDelPanel(QObject):
             self.activacion.usar()
         elif evento is Evento.ENTENDI:
             log.info("Pedido por voz")
-            self._mostrar_aviso(textos.ENTENDI.format(texto=texto))
+            self._mostrar_aviso(textos.ENTENDI.format(texto=para_mostrar(texto)))  # T14: sin repetir una clave
             self.mandar_pedido(texto)
         elif evento is Evento.NO_ENTENDI:
             self.activacion.usar()
