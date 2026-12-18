@@ -16,6 +16,7 @@ Para mover un ticket, se mueve su línea a otra columna. Diseño: `docs/2026-12-
 - [T06](tickets/T06-marca-exacta-por-elementos.md) Marca exacta sobre botones y campos de Windows
 - [T09](tickets/T09-abrir-programas.md) Abrir programas y pasar de uno a otro
 - [T21](tickets/T21-historial.md) Historial de pedidos y acciones
+- [T10](tickets/T10-buscar-en-internet.md) Buscar en internet
 
 ## En revisión
 
@@ -25,7 +26,6 @@ _(vacío)_
 
 - [T07](tickets/T07-acompanar-paso-a-paso.md) Acompañar: seguir solo hasta terminar · espera a T02, T05, T06
 - [T08](tickets/T08-si-duda-pregunta.md) Si duda, pregunta · espera a T03
-- [T10](tickets/T10-buscar-en-internet.md) Buscar en internet · espera a T09
 - [T11](tickets/T11-freno-para-mouse-boton.md) Freno: "pará", el mouse o el botón · seguridad · espera a T02, T09
 
 ## Listo para arrancar
