@@ -339,13 +339,18 @@ def leer_navegador_predeterminado() -> tuple[str, str]:
         return "", ""
     import winreg
 
-    try:
-        with winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER,
-            r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
-        ) as clave:
-            progid = str(winreg.QueryValueEx(clave, "ProgId")[0])
-    except OSError:
+    # Windows 11 nuevo guarda la elección en UserChoiceLatest\ProgId; el anterior, en UserChoice.
+    base = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https"
+    progid = ""
+    for sub in (r"\UserChoiceLatest\ProgId", r"\UserChoice"):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base + sub) as clave:
+                progid = str(winreg.QueryValueEx(clave, "ProgId")[0])
+        except OSError:
+            continue
+        if progid:
+            break
+    if not progid:
         return "", ""
     exe = ""
     try:
