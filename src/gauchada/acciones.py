@@ -18,6 +18,7 @@ from typing import Callable
 
 from gauchada import textos
 from gauchada.busqueda import abrir_direccion, direccion_de_busqueda  # T10
+from gauchada.enganos import destino_es_control_remoto  # T17
 from gauchada.programas import Programa, Programas, lanzar_programa, traer_adelante
 
 log = logging.getLogger(__name__)
@@ -117,6 +118,8 @@ class Ejecutor:
         destino = self.programas.buscar(accion.objetivo)
         if destino is None:
             return Ejecutada(accion, "no_encontrado"), textos.NO_ENCONTRE_PROGRAMA.format(nombre=_corto(accion.objetivo))
+        if destino_es_control_remoto(destino):  # T17: es lo que piden los engaños de "soporte técnico"
+            return Ejecutada(accion, "bloqueado", "control remoto"), textos.NO_ABRO_CONTROL_REMOTO
         if destino.ventana is not None:
             if self._traer(destino.ventana.hwnd):
                 return Ejecutada(accion, "traido", destino.ventana.titulo), None

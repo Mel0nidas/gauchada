@@ -24,6 +24,7 @@ import threading
 from dataclasses import dataclass, replace
 from typing import Callable, Iterable
 
+from gauchada.enganos import limpiar_de_pantalla  # T17
 from gauchada.marcas import Escala, Marca, Rect, a_pantalla
 
 log = logging.getLogger(__name__)
@@ -68,11 +69,11 @@ class Elemento:
 
 
 def limpiar_nombre(nombre: str) -> str:
-    """Una sola línea, sin comillas dobles y corta: el nombre viaja entre comillas."""
-    nombre = " ".join((nombre or "").split()).replace('"', "'")
-    if len(nombre) > LARGO_NOMBRE:
-        nombre = nombre[: LARGO_NOMBRE - 1].rstrip() + "…"
-    return nombre
+    """Una sola línea, sin comillas dobles y corta: el nombre viaja entre comillas.
+
+    T17: también sin invisibles ni nada que parezca los rótulos `<<< >>>` (ver enganos.py).
+    """
+    return limpiar_de_pantalla(nombre, LARGO_NOMBRE)
 
 
 def nombre_de_tipo(tipo_de_control: int, es_contrasena: bool) -> str | None:
@@ -151,8 +152,8 @@ def texto_para_pedido(elementos: list[Elemento], escala: Escala) -> str:
     lineas = [APERTURA]
     for e in elementos:
         cx, cy = centro_en_captura(e, escala)
-        nombre = e.nombre.replace("<<<", "«").replace(">>>", "»")
-        lineas.append(f'#{e.numero} {e.tipo} "{nombre}" en {cx},{cy}')
+        nombre = limpiar_de_pantalla(e.nombre, LARGO_NOMBRE)  # T17: otra vez, por si no pasó por limpiar_nombre
+        lineas.append(f'#{e.numero} {limpiar_de_pantalla(e.tipo, 30)} "{nombre}" en {cx},{cy}')
     lineas.append(CIERRE)
     return "\n".join(lineas)
 

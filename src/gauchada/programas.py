@@ -30,6 +30,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
+from gauchada.enganos import limpiar_de_pantalla  # T17
 from gauchada.motor import Motor
 
 log = logging.getLogger(__name__)
@@ -88,11 +89,12 @@ def normalizar(texto: str) -> str:
 
 
 def en_lista(texto: str, largo: int) -> str:
-    """Cómo aparece un nombre o título en la lista que ve Claude (y contra qué se compara)."""
-    t = " ".join(texto.replace("<<<", "«").replace(">>>", "»").replace('"', "'").split())
-    if len(t) > largo:
-        t = t[: largo - 1].rstrip() + "…"
-    return t
+    """Cómo aparece un nombre o título en la lista que ve Claude (y contra qué se compara).
+
+    T17: una sola línea, sin invisibles, sin comillas dobles ni nada que parezca los
+    rótulos `<<< >>>`: un título de ventana no puede cerrar el bloque (ver enganos.py).
+    """
+    return limpiar_de_pantalla(texto, largo)
 
 
 _NO_ES_PROGRAMA = re.compile(

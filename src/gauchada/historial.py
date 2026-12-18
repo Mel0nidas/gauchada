@@ -30,6 +30,7 @@ NOMBRE_CARPETA = "historial"
 DIAS_QUE_SE_GUARDA = 30
 LARGO_MAXIMO = 2000  # caracteres por campo
 SIN_CONTRASENA = "[no se guarda: mencionaba una contraseña]"
+AVISO_DE_ENGANO = "Engaño: avisó que en la pantalla parecía haber un engaño. No hizo ninguna acción."  # T17
 
 _NOMBRE_DE_DIA = re.compile(r"^(\d{4}-\d{2}-\d{2})\.txt$")
 
@@ -89,6 +90,8 @@ def resumir(resultado) -> list[str]:
     Si el Resultado trae `acciones` (tickets que vienen), se suman tal cual: tienen que ser
     descripciones sin contenido.
     """
+    if getattr(resultado, "engano", False) is True:  # T17: sin copiar lo que decía la pantalla
+        return [AVISO_DE_ENGANO]
     texto = getattr(resultado, "texto", "") or ""
     marcas = list(getattr(resultado, "marcas", None) or [])
     resumen: list[str] = []
@@ -197,7 +200,10 @@ class Historial:
     def anotar_resultado(self, pedido: str, resultado) -> bool:
         """Anota un pedido con su Resultado (ver `pedido.Resultado`)."""
         try:
-            return self.anotar(pedido, getattr(resultado, "texto", ""), resumir(resultado))
+            mensaje = getattr(resultado, "texto", "")
+            if getattr(resultado, "engano", False) is True:
+                mensaje = textos.ENGANO_HISTORIAL  # T17: el aviso fijo, no lo que decía la pantalla
+            return self.anotar(pedido, mensaje, resumir(resultado))
         except Exception:
             log.exception("No se pudo anotar en el historial")
             return False

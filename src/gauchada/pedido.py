@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from gauchada import diagnostico, textos
+from gauchada import diagnostico, enganos, textos
 from gauchada.elementos import Elemento, LeerElementos, agregar_elementos, resolver
 from gauchada.acciones import Accion, Ejecutor
 from gauchada.marcas import Escala, Marca, medir_captura
@@ -47,6 +47,8 @@ class Resultado:
     acciones: list[str] = field(default_factory=list)
     # T08: si el modelo dudó, la pregunta que le hizo a la persona (ya está en `texto`).
     pregunta: str | None = None
+    # T17: el modelo avisó un engaño; `texto` es el aviso y no se hizo ninguna acción.
+    engano: bool = False
 
 
 def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
@@ -63,6 +65,7 @@ def atender_pedido(
     capturar: Capturar,
     leer_elementos: LeerElementos | None = None,
     ejecutor: Ejecutor | None = None,
+    contacto: Callable[[], enganos.Contacto] = enganos.contacto_guardado,
 ) -> Resultado:
     """Devuelve siempre un resultado para mostrarle a la persona; nunca levanta.
 
@@ -101,6 +104,8 @@ def atender_pedido(
             log.exception("Error inesperado en el motor")
             return Resultado(textos.FALLA)
         respuesta = interpretar(crudo)
+        if respuesta.engano is not None:  # T17: antes de todo lo demás; no se hace ninguna acción
+            return aviso_de_engano(respuesta.engano, contacto, escala, elementos)
         if respuesta.marcas_elemento:
             marcas, perdidas = resolver(respuesta.marcas_elemento, elementos, escala)
             respuesta.marcas.extend(marcas)
@@ -123,6 +128,25 @@ def atender_pedido(
         return resultado
     finally:
         shutil.rmtree(carpeta, ignore_errors=True)
+
+
+# --- T17: engaños ---
+
+
+def aviso_de_engano(
+    motivo: str,
+    contacto: Callable[[], enganos.Contacto],
+    escala: Escala | None = None,
+    elementos: list[Elemento] | None = None,
+) -> Resultado:
+    """El resultado de una respuesta que avisa un engaño: solo el aviso, sin marcas ni acciones."""
+    try:
+        familiar = contacto()
+    except Exception:
+        log.exception("No se pudo leer el contacto del familiar para el aviso de engaño")
+        familiar = enganos.Contacto()
+    log.warning("El modelo avisó un posible engaño en la pantalla: no se hace ninguna acción")
+    return Resultado(enganos.texto_del_aviso(motivo, familiar), escala=escala, elementos=elementos or [], engano=True)
 
 
 # --- T09: acciones ---
