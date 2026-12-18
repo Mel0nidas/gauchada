@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from gauchada import textos
+from gauchada.busqueda import abrir_direccion, direccion_de_busqueda  # T10
 from gauchada.programas import Programa, Programas, lanzar_programa, traer_adelante
 
 log = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ class Ejecutada:
 
     @property
     def salio_bien(self) -> bool:
-        return self.resultado in ("abierto", "traido")
+        return self.resultado in ("abierto", "traido", "buscado")
 
 
 @dataclass
@@ -68,7 +69,9 @@ class Ejecutor:
         lanzar: Callable[[Programa], None] = lanzar_programa,
         traer: Callable[[int], bool] = traer_adelante,
         puede_seguir: Callable[[], bool] = lambda: True,
+        abrir_busqueda: Callable[[str], None] = abrir_direccion,  # T10
     ) -> None:
+        self._abrir_busqueda = abrir_busqueda
         self.programas = programas
         self._lanzar = lanzar
         self._traer = traer
@@ -76,6 +79,7 @@ class Ejecutor:
         self.registro: list[Ejecutada] = []
         self._funciones: dict[str, Callable[[Accion], tuple[Ejecutada, str | None]]] = {
             "abrir": self.abrir,
+            "buscar": self.buscar,  # T10
         }
 
     def _anotar(self, hecha: Ejecutada) -> Ejecutada:
@@ -126,3 +130,16 @@ class Ejecutor:
         except OSError as e:
             return Ejecutada(accion, "fallo", str(e)), textos.NO_PUDE_ABRIR.format(nombre=_corto(accion.objetivo))
         return Ejecutada(accion, "abierto", programa.nombre), None
+
+    def buscar(self, accion: Accion) -> tuple[Ejecutada, str | None]:
+        """T10: abre la búsqueda en el navegador predeterminado. El texto solo viaja
+        codificado dentro de una dirección de búsqueda fija (ver busqueda.py)."""
+        try:
+            direccion = direccion_de_busqueda(accion.objetivo)
+        except ValueError:
+            return Ejecutada(accion, "fallo", "búsqueda vacía"), textos.NO_PUDE_BUSCAR
+        try:
+            self._abrir_busqueda(direccion)
+        except (OSError, ValueError) as e:
+            return Ejecutada(accion, "fallo", str(e)), textos.NO_PUDE_BUSCAR
+        return Ejecutada(accion, "buscado"), None

@@ -39,6 +39,9 @@ NO_ENCONTRE_PROGRAMA = "No encontré {nombre} en tu computadora. No abrí nada."
 NO_PUDE_ABRIR = "No pude abrir {nombre}. Probá de nuevo en un ratito."
 FRENADO = "Me frené. No hice nada más."
 
+# T10: buscar en internet.
+NO_PUDE_BUSCAR = "No pude abrir la búsqueda. Probá de nuevo en un ratito."
+
 # T03: el pedido por voz.
 BIENVENIDA_CON_VOZ = "¿En qué te ayudo? Decímelo o escribilo acá abajo."
 ENTENDI = "Entendí: {texto}"
