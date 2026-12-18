@@ -13,11 +13,11 @@ _(vacío)_
 
 ## En curso
 
-_(vacío)_
+- [T01](tickets/T01-esqueleto-boton-pedido-respuesta.md) Esqueleto: botón, pedido escrito y respuesta escrita
 
 ## Listo para arrancar
 
-- [T01](tickets/T01-esqueleto-boton-pedido-respuesta.md) Esqueleto: botón, pedido escrito y respuesta escrita
+_(vacío)_
 
 ## Por hacer
 
