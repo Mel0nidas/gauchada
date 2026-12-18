@@ -71,6 +71,24 @@ def entorno_limpio(entorno: dict[str, str]) -> dict[str, str]:
     }
 
 
+def sin_textos_largos(comando: list[str], carpeta: Path) -> tuple[list[str], bytes]:
+    """Saca de la línea de comando los dos textos largos. Devuelve el comando corto y el pedido.
+
+    El pedido (lo que sigue a `-p`) se devuelve aparte, para mandarlo por la entrada estándar.
+    Las instrucciones (`--system-prompt`) se guardan en `carpeta`, que no es ninguna de las
+    carpetas que el modelo puede leer, y se pasan con `--system-prompt-file`.
+    """
+    corto = list(comando)
+    lugar = corto.index("-p")
+    pedido = corto.pop(lugar + 1)
+    if "--system-prompt" in corto:
+        lugar = corto.index("--system-prompt")
+        archivo = carpeta / "instrucciones.txt"
+        archivo.write_text(corto[lugar + 1], encoding="utf-8")
+        corto[lugar : lugar + 2] = ["--system-prompt-file", str(archivo)]
+    return corto, pedido.encode("utf-8")
+
+
 def hay_internet(timeout: float = 3.0) -> bool:
     try:
         with socket.create_connection(("api.anthropic.com", 443), timeout=timeout):
@@ -169,11 +187,18 @@ class MotorClaudeCode:
         opciones = {}
         if os.name == "nt":
             opciones["creationflags"] = subprocess.CREATE_NO_WINDOW
-        with tempfile.TemporaryDirectory(prefix="gauchada-trabajo-") as carpeta_vacia:
+        with (
+            tempfile.TemporaryDirectory(prefix="gauchada-trabajo-") as carpeta_vacia,
+            tempfile.TemporaryDirectory(prefix="gauchada-instrucciones-") as carpeta_instrucciones,
+        ):
+            # Windows no acepta una línea de comando de más de unos 32.000 caracteres, y las
+            # instrucciones más el pedido (con la lista de lo que hay en pantalla) la pasan.
+            # Las instrucciones van en un archivo aparte y el pedido entra por la entrada estándar.
+            comando, entrada = sin_textos_largos(comando, Path(carpeta_instrucciones))
             try:
                 proceso = self._ejecutar(
                     comando,
-                    stdin=subprocess.DEVNULL,
+                    input=entrada,
                     capture_output=True,
                     cwd=carpeta_vacia,
                     env=entorno_limpio(dict(os.environ)),
@@ -220,13 +245,16 @@ class MotorClaudeCode:
         if capture_output:
             opciones["stdout"] = subprocess.PIPE
             opciones["stderr"] = subprocess.PIPE
+        entrada = opciones.pop("input", None)
+        if entrada is not None:
+            opciones["stdin"] = subprocess.PIPE
         with self._candado:
             self._cancelado = False
             proceso = subprocess.Popen(comando, **opciones)
             self._proceso = proceso
         try:
             try:
-                salida, errores = proceso.communicate(timeout=timeout)
+                salida, errores = proceso.communicate(entrada, timeout=timeout)
             except subprocess.TimeoutExpired:
                 _terminar(proceso)
                 proceso.communicate()

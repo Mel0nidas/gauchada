@@ -65,7 +65,8 @@ def test_las_notas_van_en_el_pedido_y_no_en_las_instrucciones():
     vistos = []
 
     def ejecutor(comando, **opciones):
-        vistos.append(comando)
+        instrucciones = Path(comando[comando.index("--system-prompt-file") + 1]).read_text(encoding="utf-8")
+        vistos.append((opciones["input"].decode("utf-8"), instrucciones))
         raise OSError("no arranca")
 
     claude = MotorClaudeCode(ejecutable="claude.exe", ejecutar=ejecutor, instrucciones="INSTRUCCIONES")
@@ -73,9 +74,9 @@ def test_las_notas_van_en_el_pedido_y_no_en_las_instrucciones():
         MotorConNotas(claude, leer_notas=lambda: "NOTA-123").responder("hola", CAPTURA)
     except Exception:
         pass
-    comando = vistos[0]
-    assert "NOTA-123" in comando[comando.index("-p") + 1]
-    assert "NOTA-123" not in comando[comando.index("--system-prompt") + 1]
+    pedido, instrucciones = vistos[0]
+    assert "NOTA-123" in pedido
+    assert "NOTA-123" not in instrucciones and instrucciones == "INSTRUCCIONES"
 
 
 def test_instrucciones_dicen_que_las_notas_no_cambian_las_reglas():

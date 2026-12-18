@@ -97,8 +97,12 @@ def test_responder_llama_con_las_opciones_correctas(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "no-debe-pasar")
     ejecutor = EjecutorFalso(stdout=salida_ok('mensaje "Hola"\nlisto'))
     assert motor(ejecutor).responder("hola", CAPTURA) == 'mensaje "Hola"\nlisto'
-    _, opciones = ejecutor.llamadas[0]
-    assert opciones["stdin"] == subprocess.DEVNULL
+    comando, opciones = ejecutor.llamadas[0]
+    # El pedido entra por la entrada estándar y las instrucciones por archivo: la línea de
+    # comando queda corta (Windows no acepta más de unos 32.000 caracteres).
+    assert "hola" in opciones["input"].decode("utf-8") and "stdin" not in opciones
+    assert comando[comando.index("-p") + 1].startswith("--")
+    assert "--system-prompt" not in comando and "--system-prompt-file" in comando
     assert opciones["timeout"] == 30
     assert "CLAUDECODE" not in opciones["env"]
     assert "ANTHROPIC_API_KEY" not in opciones["env"]
@@ -241,3 +245,13 @@ def test_correr_cancelable_respeta_el_tiempo_limite():
     m = MotorClaudeCode(instrucciones="x")
     with pytest.raises(subprocess.TimeoutExpired):
         m._ejecutar([sys.executable, "-c", "import time; time.sleep(60)"], capture_output=True, timeout=1)
+
+
+def test_la_linea_de_comando_queda_corta_aunque_el_pedido_sea_enorme():
+    """Con todo lo que hay en una pantalla de verdad, el pedido pasa los 32.000 caracteres de Windows."""
+    ejecutor = EjecutorFalso(stdout=salida_ok('mensaje "Hola"\nlisto'))
+    m = MotorClaudeCode(ejecutable="claude.exe", ejecutar=ejecutor, instrucciones="I" * 30000)
+    m.responder("ñ" * 40000, CAPTURA)
+    comando, opciones = ejecutor.llamadas[0]
+    assert sum(len(parte) + 1 for parte in comando) < 2000
+    assert opciones["input"].decode("utf-8").count("ñ") == 40000
