@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-from gauchada import textos
+from gauchada import plata, textos  # T16: plata
 from gauchada.busqueda import abrir_direccion, direccion_de_busqueda  # T10
 from gauchada.enganos import destino_es_control_remoto  # T17
 from gauchada.programas import Programa, Programas, lanzar_programa, traer_adelante
@@ -86,7 +86,9 @@ class Ejecutor:
         puede_seguir: Callable[[], bool] = lambda: True,
         abrir_busqueda: Callable[[str], None] = abrir_direccion,  # T10
         clicador: Clicador | None = None,  # T12
+        guardia_de_plata: plata.Guardia | None = None,  # T16
     ) -> None:
+        self.guardia_de_plata = guardia_de_plata or plata.Guardia()  # T16: siempre hay una
         self.clicador = clicador or Clicador()  # T12
         self._pantalla: tuple[list[Elemento], Escala | None] = ([], None)  # T12: la de la captura
         self._abrir_busqueda = abrir_busqueda
@@ -126,7 +128,7 @@ class Ejecutor:
                 informe.mensaje_de_error = textos.FALLA
                 return informe
             try:
-                hecha, error = funcion(accion)
+                hecha, error = self._sin_tocar_la_plata(funcion, accion)  # T16: regla general, antes de cada acción
             except Exception as e:  # nunca se cae el pedido por una acción
                 log.exception("Falló la acción %s", accion)
                 hecha, error = Ejecutada(accion, "fallo", type(e).__name__), textos.FALLA
@@ -135,6 +137,43 @@ class Ejecutor:
                 informe.mensaje_de_error = error
                 return informe
         return informe
+
+    def _sin_tocar_la_plata(
+        self, funcion: Callable[[Accion], tuple[Ejecutada, str | None]], accion: Accion
+    ) -> tuple[Ejecutada, str | None]:
+        """T16: en una pantalla de banco, billetera, pago o compra no se hace ninguna acción
+        que toque la pantalla (ver plata.py). Vale para todo tipo de acción salvo los de
+        `plata.NO_TOCAN_LA_PANTALLA` (abrir, buscar), también los que se agreguen después.
+
+        Mientras la acción corre, cada vez que consulta `puede_seguir` (el freno) también se
+        revisa que la ventana de adelante siga siendo la misma y no sea de plata.
+        """
+        if accion.tipo in plata.NO_TOCAN_LA_PANTALLA:
+            return funcion(accion)
+        elementos, escala = self._pantalla
+        veredicto = self.guardia_de_plata.mirar(elementos)
+        if veredicto.es_plata:
+            marca = plata.marca_para(accion.tipo, accion.objetivo, elementos, escala)
+            return Ejecutada(accion, "plata", veredicto.motivo, marca=marca), plata.texto_para_la_persona(marca)
+        freno = self.puede_seguir
+        cambio = []
+
+        def vigilado() -> bool:
+            if not freno():
+                return False
+            if not self.guardia_de_plata.sigue_igual(veredicto):
+                cambio.append(True)
+                return False
+            return True
+
+        self.puede_seguir = vigilado
+        try:
+            hecha, error = funcion(accion)
+        finally:
+            self.puede_seguir = freno
+        if cambio and not hecha.salio_bien:
+            return Ejecutada(accion, "cambio", "cambió la ventana de adelante"), textos.CLIC_CAMBIO
+        return hecha, error
 
     # --- una función por tipo de acción ---
 

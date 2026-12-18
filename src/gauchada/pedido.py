@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from gauchada import diagnostico, enganos, textos
+from gauchada import diagnostico, enganos, plata, textos  # T16: plata
 from gauchada.elementos import Elemento, LeerElementos, agregar_elementos, resolver
 from gauchada.acciones import Accion, Ejecutor
 from gauchada.marcas import Escala, Marca, medir_captura
@@ -68,6 +68,7 @@ def atender_pedido(
     leer_elementos: LeerElementos | None = None,
     ejecutor: Ejecutor | None = None,
     contacto: Callable[[], enganos.Contacto] = enganos.contacto_guardado,
+    guardia_de_plata: plata.Guardia | None = None,  # T16
 ) -> Resultado:
     """Devuelve siempre un resultado para mostrarle a la persona; nunca levanta.
 
@@ -97,8 +98,10 @@ def atender_pedido(
                 elementos = leer_elementos(escala)
             except Exception:
                 log.exception("No se pudieron leer los elementos; el pedido sale solo con la captura")
+        # T16: si la pantalla es de plata, el modelo lo sabe (la regla igual la cumple el ejecutor).
+        veredicto = (guardia_de_plata or plata.Guardia()).mirar(elementos)
         try:
-            crudo = motor.responder(agregar_elementos(pedido, elementos, escala), ruta)
+            crudo = motor.responder(plata.agregar_aviso(agregar_elementos(pedido, elementos, escala), veredicto), ruta)
         except ErrorDelMotor as e:
             log.warning("El motor falló: %s", e)
             return Resultado(mensaje_de_error(e))

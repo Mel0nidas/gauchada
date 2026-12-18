@@ -78,3 +78,10 @@ CLIC_CAMBIO = "La pantalla cambió justo antes de tocar. No toqué nada. Miro de
 CLIC_DUDA = "No estoy seguro de dónde tocar. Te lo marco para que lo toques vos."
 CLIC_NO_PUDE = "No pude tocar eso. No toqué nada."
 ETIQUETA_CLIC = {"clic": "Tocá acá", "doble": "Dos toques acá", "derecho": "Botón derecho acá"}
+
+# T16: pantallas de banco, billetera, pago o compra. El asistente no toca nada ahí.
+PLATA_NO_TOCO = "Acá hay plata en juego: en esta pantalla no toco nada yo. Te lo marco para que lo hagas vos."
+PLATA_NO_TOCO_SIN_MARCA = (
+    "Acá hay plata en juego: en esta pantalla no toco nada yo. Si querés, te marco los pasos para que lo hagas vos."
+)
+PLATA_ETIQUETA = "Acá"

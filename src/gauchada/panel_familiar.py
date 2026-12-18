@@ -52,6 +52,8 @@ EJEMPLO_NOTAS = (
     "- Ve poco: preferí marcas grandes."
 )
 
+EJEMPLO_SITIOS_DE_PLATA = "Ejemplos:\nbancodelsol.com\nBanco del Sol"  # T16
+
 
 class GestoDelFamiliar(QObject):
     """Avisa cuando se mantiene apretado el botón derecho sobre un widget un rato largo.
@@ -182,6 +184,7 @@ class PanelDelFamiliar(QWidget):
         capa_ajustes.addWidget(caja_estado)
         capa_ajustes.addWidget(caja_notas, 1)
         capa_ajustes.addWidget(caja_familiar)
+        capa_ajustes.addWidget(self._caja_sitios_de_plata())  # T16
 
         # T21: historial en su propia pestaña
         self.seccion_historial = SeccionHistorial(Historial(carpeta_historial))
@@ -203,6 +206,7 @@ class PanelDelFamiliar(QWidget):
         self.notas.setPlainText(datos.notas)
         self.nombre.setText(datos.nombre_familiar)
         self.telefono.setText(datos.telefono_familiar)
+        self.sitios_de_plata.setPlainText(datos.sitios_de_plata)  # T16
         self.aviso_guardado.clear()
         self._contar()
 
@@ -218,6 +222,7 @@ class PanelDelFamiliar(QWidget):
             nombre_familiar=self.nombre.text(),
             telefono_familiar=self.telefono.text(),
             aviso_historial_visto=configuracion.aviso_historial_visto(self._ruta),
+            sitios_de_plata=self.sitios_de_plata.toPlainText(),  # T16
         )
         recortadas = len(pedida.notas.strip()) > LARGO_MAXIMO_NOTAS
         try:
@@ -229,10 +234,28 @@ class PanelDelFamiliar(QWidget):
         self.notas.setPlainText(guardada.notas)
         self.nombre.setText(guardada.nombre_familiar)
         self.telefono.setText(guardada.telefono_familiar)
+        self.sitios_de_plata.setPlainText(guardada.sitios_de_plata)  # T16
         self.aviso_guardado.setText(
             f"Guardado. Las notas se cortaron en {LARGO_MAXIMO_NOTAS} caracteres." if recortadas else "Guardado."
         )
         return guardada
+
+    def _caja_sitios_de_plata(self) -> QGroupBox:
+        """T16: bancos, billeteras y pagos que se suman a la lista que trae el asistente."""
+        self.sitios_de_plata = QPlainTextEdit()
+        self.sitios_de_plata.setPlaceholderText(EJEMPLO_SITIOS_DE_PLATA)
+        self.sitios_de_plata.setMaximumHeight(90)
+        explicacion = QLabel(
+            "En las pantallas de banco, billetera, pago o compra el asistente no toca nada: solo explica y marca. "
+            "Ya reconoce los bancos y billeteras más comunes. Si esta persona usa otro, agregalo acá: "
+            "uno por renglón, la dirección o el nombre como aparece en el título de la ventana."
+        )
+        explicacion.setWordWrap(True)
+        caja = QGroupBox("Bancos, billeteras y pagos")
+        capa = QVBoxLayout(caja)
+        capa.addWidget(explicacion)
+        capa.addWidget(self.sitios_de_plata)
+        return caja
 
     # Claude Code
 
