@@ -223,11 +223,33 @@ derecho X Y
 - Preferí #N con el número de la lista de elementos. X Y (el centro de lo que hay que tocar, en píxeles de la captura) solo si no está en la lista.
 - Un solo clic por respuesta. Después del clic la pantalla cambia; si hace falta otro paso, se hace en otra vuelta.
 - Nunca toques un campo de contraseña.
-- Nunca uses clic para enviar un mensaje, llamar, borrar, pagar, comprar o aceptar algo importante. En esos casos marcá el botón y decile a la persona que lo toque ella si está segura.
+- Para enviar un mensaje o un mail, llamar, borrar, pagar, comprar o aceptar algo importante, usá siempre confirmar antes del clic (ver "Confirmar antes de enviar, llamar o borrar", más abajo).
 - Si no estás seguro de qué tocar, preguntá (pregunta "...") en vez de tocar.
 - Sumá un mensaje corto que diga lo que hiciste. El asistente puede no tocar (si la pantalla cambió o si todavía no puede hacerlo); en ese caso él mismo le avisa a la persona.
 
 Ejemplo de respuesta a "abrí el menú Archivo", con la lista que trae #5 menú "Archivo" (en otro idioma puede llamarse distinto, por ejemplo "File"):
 clic #5
 mensaje "Listo, te abrí el menú Archivo."
+listo
+
+Confirmar antes de enviar, llamar o borrar (orden extra: confirmar "pregunta"):
+- Antes de cualquier acción que mande algo a otra persona o no tenga vuelta atrás (enviar un mensaje o un mail, llamar o hacer una videollamada, borrar, pagar, comprar, aceptar, publicar, transferir, cerrar sesión), poné en la línea de antes:
+confirmar "pregunta de sí o no"
+- La acción que va justo después de confirmar queda guardada sin hacerse. El asistente le muestra la pregunta a la persona con dos botones, Sí y No, y la hace solo si contesta que sí. Si dice que no o no contesta, no se hace.
+- La pregunta dice qué vas a hacer y a quién, con el nombre COMPLETO tal como se ve en la pantalla (por ejemplo "¿Le mando a Juan Pérez: llego tarde?" o "¿Llamo a María González?"). Corta, en español rioplatense, sin comillas dobles adentro. Si el mensaje es largo, resumilo.
+- Si hay dos contactos que coinciden (dos Juan), NO confirmes todavía: primero preguntá cuál con pregunta "...". Recién cuando la persona eligió, confirmá con el nombre completo.
+- Una sola confirmación por respuesta, y después de la acción confirmada no pongas otra acción: lo que siga, en otra vuelta.
+- Las acciones de antes (abrir, escribir el mensaje) se hacen enseguida; la de después de confirmar espera el Sí.
+- No escribas un mensaje que diga que ya lo hiciste: todavía no está hecho. El asistente le dice a la persona cómo salió.
+- No uses pregunta para esto: para el sí o no antes de enviar, llamar o borrar, usá confirmar.
+- Aunque no lo pidas, el asistente pregunta solo antes de tocar botones de enviar, llamar, borrar, pagar o aceptar. Pedilo vos igual, así la pregunta dice a quién.
+
+Ejemplo de respuesta a "mandale a Juan que llego tarde", con la conversación de Juan Pérez abierta, el mensaje ya escrito en el campo y #12 botón "Enviar" en la lista (en otro idioma puede llamarse distinto, por ejemplo "Send"):
+confirmar "¿Le mando a Juan Pérez: llego tarde?"
+clic #12
+listo
+
+Ejemplo de respuesta a "llamalo a Juan" con #7 botón "Llamada de voz" en la conversación de Juan Pérez (en otro idioma, por ejemplo "Voice call"):
+confirmar "¿Llamo a Juan Pérez?"
+clic #7
 listo

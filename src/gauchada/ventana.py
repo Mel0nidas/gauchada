@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from dataclasses import replace  # T15
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
@@ -45,6 +46,8 @@ from gauchada.conversacion import Conversacion
 from gauchada.acompanar import CADA_CUANTO, Acompanamiento, Decision, Vigia, muestra_de_pantalla
 from gauchada.freno import Decision as DecisionDeFreno, Freno, VigiaDelMouse, clasificar, pedido_para_seguir
 from gauchada.clic import pedido_para_reintentar  # T12
+from gauchada.confirmacion import Confirmaciones, Decision as DecisionDeConfirmacion, es_solo_si  # T15
+from gauchada.pedido import hacer_confirmada  # T15
 
 log = logging.getLogger(__name__)
 
@@ -142,6 +145,8 @@ class PanelDelPedido(QWidget):
     mandar = Signal(str)
     usado = Signal()  # la persona escribió algo: el minuto vuelve a empezar
     entendido = Signal()  # T21: la persona tocó "Entendido" en el aviso del historial
+    si = Signal()  # T15: tocó Sí en la confirmación
+    no = Signal()  # T15: tocó No en la confirmación
 
     def __init__(self) -> None:
         super().__init__(None, _BANDERAS_ENCIMA)
@@ -195,6 +200,25 @@ class PanelDelPedido(QWidget):
         self.boton_entendido.hide()
         interno.addWidget(self.boton_entendido)
 
+        # T15: la confirmación. Dos botones grandes, Sí y No, escondidos salvo cuando se pregunta.
+        self.boton_si = QPushButton(textos.BOTON_SI)
+        self.boton_no = QPushButton(textos.BOTON_NO)
+        for boton, color, senal in ((self.boton_si, VERDE, self.si), (self.boton_no, ROJO, self.no)):
+            boton.setCursor(Qt.PointingHandCursor)
+            boton.setMinimumHeight(88)
+            boton.setStyleSheet(
+                f"QPushButton {{ color: {BLANCO}; background: {color}; font-size: 30pt; font-weight: bold;"
+                f" border: 4px solid {NEGRO}; border-radius: 12px; padding: 8px 24px; }}"
+            )
+            boton.clicked.connect(senal.emit)
+            boton.hide()
+        self.fila_confirmacion = QHBoxLayout()
+        self.fila_confirmacion.setSpacing(24)
+        self.fila_confirmacion.addWidget(self.boton_si, 1)
+        self.fila_confirmacion.addWidget(self.boton_no, 1)
+        interno.insertLayout(1, self.fila_confirmacion)
+        self.confirmacion_a_la_vista: int | None = None  # el número de la pregunta que muestran los botones
+
     def _mandar(self) -> None:
         texto = self.caja.text().strip()
         if not texto:
@@ -235,6 +259,15 @@ class PanelDelPedido(QWidget):
         if not si:
             self.caja.clear()
             self.caja.setFocus()
+
+    def mostrar_confirmacion(self, numero: int | None) -> None:
+        """T15: con un número, muestra Sí y No para esa pregunta; con None, los esconde."""
+        self.confirmacion_a_la_vista = numero
+        self.boton_si.setVisible(numero is not None)
+        self.boton_no.setVisible(numero is not None)
+        self.boton.setVisible(numero is None)  # "Mandar" se confunde con mandar el mensaje: se esconde
+        self.caja.setPlaceholderText(textos.AYUDA_CAJA_CONFIRMACION if numero is not None else textos.AYUDA_CAJA)
+        self._ajustar_alto()
 
     def mostrar_aviso(self, si: bool) -> None:
         """T21: el aviso del historial reemplaza a la caja hasta que toque "Entendido"."""
@@ -312,6 +345,10 @@ class Asistente:
         self.mirador.setInterval(int(CADA_CUANTO * 1000))
         self.mirador.timeout.connect(self._mirar_si_cambio)
         self.capa.tocada.connect(self._toco_la_marca)
+        # T15: la confirmación con Sí y No. Mientras hay una pendiente, "sí" y "no" son su respuesta.
+        self.confirmaciones = Confirmaciones()
+        self.panel.si.connect(lambda: self._tocar_confirmacion(True))
+        self.panel.no.connect(lambda: self._tocar_confirmacion(False))
 
     def mostrar(self) -> None:
         self.boton.show()
@@ -357,6 +394,7 @@ class Asistente:
 
     def _apagar(self, habia_pedido: bool) -> None:
         """Deja todo apagado. Si había un pedido en curso, termina el proceso de claude."""
+        self._cancelar_confirmacion("apagar")  # T15: apagado no se hace
         self._dejar_de_acompanar()  # T07
         self.vigilancia.stop()
         if habia_pedido:
@@ -374,6 +412,12 @@ class Asistente:
                 threading.Thread(target=cancelar, name="gauchada-cancelar", daemon=True).start()
 
     def _revisar_minuto(self) -> None:
+        if self.confirmaciones.vencida():  # T15: pasó el minuto sin respuesta: no se hace y se dice
+            self._cancelar_confirmacion("vencida")
+            self.activacion.usar()  # que se lea el aviso; se apaga en otro minuto
+            self.panel.mostrar_mensaje(textos.CONFIRMACION_SIN_RESPUESTA)
+            self._ubicar()
+            return
         if self.activacion.revisar():
             log.info("Pasó el minuto sin uso: se apaga")
             self._apagar(False)
@@ -383,6 +427,7 @@ class Asistente:
     def _frenar(self, motivo: str) -> None:
         """Frena: no se hace ninguna acción más del pedido y se espera un "seguí" o un pedido nuevo."""
         self.freno.frenar(motivo)  # primero esto: el hilo del pedido ya no puede seguir
+        self._cancelar_confirmacion("freno")  # T15
         self.vigilancia.stop()
         self._dejar_de_acompanar()  # T07: frenado no se mira solo
         if self.activacion.frenar_pedido():
@@ -417,6 +462,28 @@ class Asistente:
     def _mandar_pedido(self, pedido: str, seguimiento: bool = False) -> None:
         if self.activacion.estado is not Estado.ESCUCHANDO:
             return  # apagado o ya trabajando: no se manda nada
+        # T15: con una confirmación pendiente, lo que dice la persona es la respuesta (antes que
+        # el freno: su "no" es el No de la confirmación). Una mirada de seguimiento la cancela.
+        aviso_previo = None
+        if self.confirmaciones.pendiente is not None:
+            if seguimiento:
+                self._cancelar_confirmacion("otra")
+            elif not self._contestar_confirmacion(pedido):
+                return
+            else:
+                aviso_previo = textos.CONFIRMACION_PEDIDO_NUEVO
+        elif (
+            not seguimiento
+            and self.acompanamiento is None
+            and not self.conversacion.esperando_respuesta
+            and not self.freno.frenado
+            and es_solo_si(pedido)
+        ):
+            # T15: un "sí" suelto sin nada que confirmar no va al modelo como pedido.
+            self.panel.mostrar_mensaje(textos.NADA_PARA_CONFIRMAR)
+            self.panel.esperando(False)
+            self._ubicar()
+            return
         # T11: un "pará" solo frena; un "seguí" retoma lo frenado con la pantalla de ahora.
         original = pedido
         if seguimiento or self.conversacion.esperando_respuesta:
@@ -458,7 +525,7 @@ class Asistente:
         self.boton.mostrar_estado(self.activacion.estado)
         self.capa.borrar()
         self.panel.esperando(True)
-        self.panel.mostrar_mensaje(textos.TRABAJANDO)
+        self.panel.mostrar_mensaje(textos.TRABAJANDO if aviso_previo is None else f"{aviso_previo}\n{textos.TRABAJANDO}")
         self._ubicar()
         if self.excluidas:
             self._arrancar_hilo(numero, pedido, sacar_captura)
@@ -524,9 +591,112 @@ class Asistente:
         # Que el botón y el panel queden por encima de la capa.
         self.boton.raise_()
         self.panel.raise_()
+        if self._pedir_confirmacion(resultado, en_curso):  # T15: se espera el Sí; no se mira solo
+            return
         self._acompanar(resultado)  # T07
         if en_curso is not None and en_curso[0] == numero:
             self._mirar_de_nuevo_tras_clic(resultado, en_curso[1])  # T12
+
+    # T15: la confirmación con Sí y No
+
+    def _pedir_confirmacion(self, resultado, en_curso) -> bool:
+        """Si el resultado trae una acción que espera el Sí: se muestra la pregunta con Sí y No."""
+        pendiente = getattr(resultado, "confirmacion", None)
+        if pendiente is None:
+            return False
+        if self.conversacion.pedido:
+            original = self.conversacion.pedido
+        else:
+            original = en_curso[1] if en_curso is not None else ""
+        pendiente = replace(pendiente, pedido=original)
+        self._dejar_de_acompanar()  # mientras se espera el Sí no se mira la pantalla solo
+        self.confirmaciones.pedir(pendiente)
+        self.panel.mostrar_confirmacion(pendiente.numero)
+        self._ubicar()
+        return True
+
+    def _tocar_confirmacion(self, si: bool) -> None:
+        if self.activacion.estado is not Estado.ESCUCHANDO:
+            return
+        self.activacion.usar()
+        decision, pendiente = self.confirmaciones.tocar(si, self.panel.confirmacion_a_la_vista)
+        self._resolver_confirmacion(decision, pendiente)
+
+    def _contestar_confirmacion(self, texto: str) -> bool:
+        """Lo que dijo o escribió la persona con una confirmación pendiente.
+
+        Devuelve True si además hay que tomarlo como un pedido nuevo.
+        """
+        decision, pendiente = self.confirmaciones.contestar(texto)
+        self._resolver_confirmacion(decision, pendiente)
+        return decision is DecisionDeConfirmacion.PEDIDO_NUEVO
+
+    def _resolver_confirmacion(self, decision, pendiente) -> None:
+        if decision is DecisionDeConfirmacion.NADA or pendiente is None:
+            return
+        if decision is DecisionDeConfirmacion.REPREGUNTAR:
+            self.panel.esperando(False)
+            self.panel.mostrar_mensaje(f"{textos.CONFIRMACION_REPREGUNTA}\n{pendiente.pregunta}")
+            self._ubicar()
+            return
+        self.panel.mostrar_confirmacion(None)
+        if decision is DecisionDeConfirmacion.HACER:
+            self._hacer_confirmada(pendiente)
+            return
+        self._anotar_confirmacion(decision.value, pendiente)
+        if decision is DecisionDeConfirmacion.PEDIDO_NUEVO:
+            return  # sigue como pedido nuevo; el aviso va con "Estoy mirando"
+        textos_por_decision = {
+            DecisionDeConfirmacion.NO_HACER: textos.CONFIRMACION_NO,
+            DecisionDeConfirmacion.NO_ENTENDIDA: textos.CONFIRMACION_NO_ENTENDI,
+            DecisionDeConfirmacion.VENCIDA: textos.CONFIRMACION_SIN_RESPUESTA,
+        }
+        self.capa.borrar()
+        self.panel.esperando(False)
+        self.panel.mostrar_mensaje(textos_por_decision.get(decision, textos.CONFIRMACION_NO))
+        self._ubicar()
+
+    def _cancelar_confirmacion(self, motivo: str) -> None:
+        """Apagar, frenar, el minuto o una mirada nueva: la acción pendiente no se hace."""
+        pendiente = self.confirmaciones.cancelar(motivo)
+        if pendiente is None and self.panel.confirmacion_a_la_vista is None:
+            return
+        self.panel.mostrar_confirmacion(None)
+        self.capa.borrar()  # la marca de "Esto"
+        if pendiente is not None:
+            self._anotar_confirmacion(motivo, pendiente)
+
+    def _anotar_confirmacion(self, motivo: str, pendiente) -> None:
+        """En el historial: qué se iba a hacer (sin el mensaje) y qué contestó."""
+        mensaje = textos.CONFIRMACION_HISTORIAL.get(motivo, textos.CONFIRMACION_HISTORIAL["otra"])
+        self.historial.anotar(textos.CONFIRMACION_HISTORIAL_RESPUESTA, mensaje, [pendiente.para_historial])
+
+    def _hacer_confirmada(self, pendiente) -> None:
+        """Dijo que sí: se hace esa acción sola, en un hilo, con el freno atento."""
+        numero = self.activacion.empezar_pedido()
+        if numero is None:
+            self._anotar_confirmacion("otra", pendiente)
+            return
+        self._dejar_de_acompanar()
+        self._anotar_como[numero] = textos.CONFIRMACION_HISTORIAL_SI
+        self.freno.empezar(numero, pendiente.pedido)  # un "seguí" vuelve a mandar el pedido al modelo
+        self.vigilancia.start()
+        self.voz.sincronizar()  # trabajando: el micrófono solo atento a un "pará"
+        self.boton.mostrar_estado(self.activacion.estado)
+        self.capa.borrar()
+        self.panel.esperando(True)
+        self.panel.mostrar_mensaje(textos.TRABAJANDO)
+        self._ubicar()
+        self._pedido_en_curso = (numero, textos.CONFIRMACION_HISTORIAL_SI)
+        self._arrancar_confirmada(numero, pendiente)
+
+    def _arrancar_confirmada(self, numero: int, pendiente) -> None:
+        def trabajar() -> None:
+            self.freno.atender_hilo(numero)  # T11: el freno deja actuar solo a este hilo
+            resultado = hacer_confirmada(pendiente, self.ejecutor)
+            self.avisador.respuesta.emit(numero, resultado)
+
+        threading.Thread(target=trabajar, name="gauchada-confirmada", daemon=True).start()
 
     # T12: la pantalla cambió justo antes de un clic
 

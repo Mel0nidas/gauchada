@@ -34,6 +34,8 @@ _PREGUNTA = re.compile(r'^pregunta\s+"(.*)"$')  # T08
 _ENGANO = re.compile(r"^enga(?:ñ|n)o(?!\w)(.*)$", re.IGNORECASE)
 # T12: clic, doble o derecho sobre el elemento N de la lista o sobre X Y de la captura.
 _CLIC = re.compile(rf"^(clic|doble|derecho)\s+(?:#\s*(\d+)|{_NUM}\s+{_NUM})$")
+# T15: pide la confirmación de la persona (Sí o No) antes de la acción que sigue.
+_CONFIRMAR = re.compile(r'^confirmar\s+"(.*)"$')
 
 
 def _numero(texto: str) -> float:
@@ -51,6 +53,9 @@ class Respuesta:
     acciones: list[Accion] = field(default_factory=list)  # T09: en orden, las ejecuta acciones.Ejecutor
     pregunta: str | None = None  # T08: si duda, pregunta; con pregunta no se hace ninguna acción
     engano: str | None = None  # T17: avisa un engaño (el texto puede ser ""); con engaño no se hace nada más
+    # T15: la pregunta de `confirmar "..."` y el lugar (en `acciones`) de la acción que espera el Sí.
+    confirmacion: str | None = None
+    confirmar_antes: int | None = None
 
     @property
     def tiene_ordenes(self) -> bool:
@@ -116,6 +121,9 @@ def interpretar(texto: str) -> Respuesta:
                 respuesta.acciones.append(Accion(m.group(1), objetivo))
             else:
                 respuesta.descartadas.append(linea)
+        elif (m := _CONFIRMAR.match(linea)) and m.group(1).strip() and respuesta.confirmacion is None:  # T15
+            respuesta.confirmacion = m.group(1).strip()
+            respuesta.confirmar_antes = len(respuesta.acciones)
         elif (m := _PREGUNTA.match(linea)) and m.group(1).strip() and respuesta.pregunta is None:
             respuesta.pregunta = m.group(1).strip()
         elif m := _ENGANO.match(unicodedata.normalize("NFC", linea)):  # T17
@@ -125,6 +133,7 @@ def interpretar(texto: str) -> Respuesta:
             respuesta.descartadas.append(linea)
     _sin_acciones_si_pregunta(respuesta)
     _solo_aviso_si_engano(respuesta)  # T17
+    _acotar_confirmacion(respuesta)  # T15
     for linea in respuesta.descartadas:
         log.warning("Línea descartada de la respuesta: %r", linea)
     _acotar_marcas(respuesta)
@@ -163,6 +172,25 @@ def _solo_aviso_si_engano(respuesta: Respuesta) -> None:
     respuesta.marcas_elemento = []
     respuesta.pregunta = None
     respuesta.mensajes = []
+
+
+def _acotar_confirmacion(respuesta: Respuesta) -> None:
+    """T15: `confirmar` vale para la acción que le sigue, y nada se hace después de ella.
+
+    - Sin acción después (o con pregunta o engaño, que ya sacaron las acciones): se descarta.
+    - Las acciones que vengan después de la confirmada se descartan: dependen del Sí.
+    """
+    if respuesta.confirmacion is None:
+        return
+    indice = respuesta.confirmar_antes
+    if indice is None or indice >= len(respuesta.acciones):
+        respuesta.descartadas.append("confirmar (sin una acción después)")
+        respuesta.confirmacion = None
+        respuesta.confirmar_antes = None
+        return
+    for accion in respuesta.acciones[indice + 1 :]:
+        respuesta.descartadas.append(f"{accion.tipo} {accion.objetivo!r} (después de una confirmación)")
+    respuesta.acciones = respuesta.acciones[: indice + 1]
 
 
 def _acotar_marcas(respuesta: Respuesta) -> None:
