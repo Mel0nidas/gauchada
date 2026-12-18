@@ -25,3 +25,12 @@ BOTON_TRABAJANDO = "Pensando"
 
 # T04: cuando Claude solo marca, sin mensaje.
 MIRA_LA_MARCA = "Mirá lo que te marqué en la pantalla."
+
+# T03: el pedido por voz.
+BIENVENIDA_CON_VOZ = "¿En qué te ayudo? Decímelo o escribilo acá abajo."
+ENTENDI = "Entendí: {texto}"
+NO_TE_ENTENDI = "No te entendí. Decilo de nuevo o escribilo acá abajo."
+SIN_MICROFONO = "No encuentro el micrófono. Escribilo acá abajo."
+VOZ_CARGANDO = "En un ratito te puedo oír. Mientras, escribilo acá abajo."
+VOZ_SIN_MODELO = "Todavía no puedo oírte. Escribilo acá abajo."
+VOZ_FALLA = "Ahora no puedo oírte. Escribilo acá abajo."
