@@ -2,6 +2,10 @@
 
 Deja pasar los clics: la persona sigue usando la computadora a través de ella.
 Las cuentas (dónde va cada marca) están en `marcas.py`; acá solo se dibuja.
+
+T05: mientras hay marcas, un sondeo liviano mira el botón del mouse. Si la persona
+hace clic sobre una marca (o cerca), esa marca se borra: ya hizo el paso. El clic
+no se toca: sigue llegando al programa de abajo.
 """
 
 from __future__ import annotations
@@ -9,9 +13,19 @@ from __future__ import annotations
 import logging
 import sys
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import (
+    QColor,
+    QCursor,
+    QFont,
+    QFontMetricsF,
+    QGuiApplication,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPolygonF,
+)
+from PySide6.QtWidgets import QApplication, QWidget
 
 from gauchada.captura import excluir_de_capturas
 from gauchada.marcas import (
@@ -24,7 +38,15 @@ from gauchada.marcas import (
     agrandar,
     correr_adentro,
     recortar,
-    ubicar_etiqueta,
+    RADIO_INSIGNIA,
+    DetectorDeClics,
+    PedidoDeEtiqueta,
+    cabeza_de_flecha,
+    insignia_de_paso,
+    marca_tocada,
+    mover,
+    ubicar_etiquetas,
+    unir,
 )
 
 log = logging.getLogger(__name__)
@@ -37,6 +59,10 @@ TRAZO_BORDE = 14
 AIRE = 8  # margen alrededor de lo marcado, para no taparlo
 LETRA_ETIQUETA = 22  # puntos
 RELLENO_ETIQUETA = 10
+LETRA_PASO = 26  # puntos: el número del paso, bien grande
+LARGO_PUNTA = 38  # la punta de la flecha
+ANCHO_PUNTA = 36
+SONDEO_MS = 30  # cada cuánto se mira el botón del mouse mientras hay marcas
 
 _GWL_EXSTYLE = -20
 _WS_EX_TRANSPARENT = 0x00000020
@@ -99,6 +125,11 @@ class Capa(QWidget):
         self.setAttribute(Qt.WA_NoSystemBackground)
         self.marcas: list[MarcaEnPantalla] = []
         self.excluida = False
+        # T05: ver si la persona hizo el paso (clic sobre una marca).
+        self._detector = DetectorDeClics()
+        self._sondeo = QTimer(self)
+        self._sondeo.setInterval(SONDEO_MS)
+        self._sondeo.timeout.connect(self._sondear)
 
     def preparar(self) -> bool:
         """Crea la ventana, le pone los estilos y la saca de las capturas. Devuelve si quedó excluida."""
@@ -123,15 +154,7 @@ class Capa(QWidget):
         pantalla = self._ajustar_a_pantalla()
         convertidas = [a_pantalla(m, escala, pantalla) for m in marcas]
         # Pasadas a coordenadas de la ventana (la capa empieza en la esquina de la pantalla).
-        self.marcas = [
-            MarcaEnPantalla(
-                m.forma,
-                Rect(m.rect.x - pantalla.x, m.rect.y - pantalla.y, m.rect.ancho, m.rect.alto),
-                m.etiqueta,
-            )
-            for m in convertidas
-            if m is not None
-        ]
+        self.marcas = [mover(m, -pantalla.x, -pantalla.y) for m in convertidas if m is not None]
         if len(self.marcas) < len(marcas):
             log.warning("Se descartaron %d marcas fuera de la captura", len(marcas) - len(self.marcas))
         if not self.marcas:
@@ -140,11 +163,46 @@ class Capa(QWidget):
         self.update()
         self.show()
         self.raise_()
+        self._empezar_sondeo()
 
     def borrar(self) -> None:
+        self._sondeo.stop()
         self.marcas = []
         self.hide()
         self.update()
+
+    # --- T05: la persona hizo el paso ---
+
+    def _empezar_sondeo(self) -> None:
+        if sys.platform != "win32" or QGuiApplication.platformName() == "offscreen":
+            return
+        self._detector.reiniciar()
+        self._sondeo.start()
+
+    def _sondear(self) -> None:
+        if not self.marcas:
+            self._sondeo.stop()
+            return
+        if not self._detector.ver(_boton_principal_apretado()):
+            return
+        global_ = QCursor.pos()
+        propia = QApplication.widgetAt(global_)
+        if propia is not None and propia.window() is not self:
+            return  # clic en el panel o el botón del asistente: no es hacer el paso
+        self.tocar(global_.x() - self.x(), global_.y() - self.y())
+
+    def tocar(self, x: float, y: float) -> bool:
+        """La persona hizo clic en (x, y) de la ventana: borra la marca tocada. Devuelve si borró."""
+        indice = marca_tocada(self.marcas, x, y)
+        if indice is None:
+            return False
+        tocada = self.marcas.pop(indice)
+        log.info("La persona tocó la marca %s %r: se borra", tocada.forma.value, tocada.etiqueta or tocada.numero)
+        if self.marcas:
+            self.update()
+        else:
+            self.borrar()
+        return True
 
     def paintEvent(self, _evento) -> None:  # noqa: N802 (nombre de Qt)
         p = QPainter(self)
@@ -155,13 +213,65 @@ class Capa(QWidget):
         lienzo = Rect(0, 0, self.width(), self.height())
         # Que el trazo entero quede dentro de la pantalla, aunque lo marcado esté en el borde.
         adentro = agrandar(lienzo, -TRAZO_BORDE / 2)
+        letra = QFont("Segoe UI", LETRA_ETIQUETA, QFont.Bold)
+        medidas = QFontMetricsF(letra)
+        textos: list[str] = []
+        pedidos: list[PedidoDeEtiqueta] = []
         for marca in self.marcas:
-            zona = agrandar(marca.rect, AIRE)
-            zona = correr_adentro(zona, adentro) if marca.forma is Forma.CIRCULO else recortar(zona, adentro)
-            self._dibujar_forma(p, marca.forma, zona)
+            if marca.forma is Forma.FLECHA:
+                zona_etiqueta, lejos_de = self._dibujar_flecha(p, marca, lienzo)
+            elif marca.forma is Forma.PASO:
+                zona_etiqueta, lejos_de = self._dibujar_paso(p, marca, adentro, lienzo), None
+            else:
+                zona = agrandar(marca.rect, AIRE)
+                zona = correr_adentro(zona, adentro) if marca.forma is Forma.CIRCULO else recortar(zona, adentro)
+                self._dibujar_forma(p, marca.forma, zona)
+                zona_etiqueta, lejos_de = agrandar(zona, TRAZO_BORDE / 2), None
             if marca.etiqueta:
-                self._dibujar_etiqueta(p, marca.etiqueta, zona, lienzo)
+                texto = medidas.elidedText(
+                    marca.etiqueta, Qt.ElideRight, max(50.0, lienzo.ancho - 4 * RELLENO_ETIQUETA)
+                )
+                ancho = medidas.horizontalAdvance(texto) + 2 * RELLENO_ETIQUETA
+                alto = medidas.height() + RELLENO_ETIQUETA
+                textos.append(texto)
+                pedidos.append(PedidoDeEtiqueta(zona_etiqueta, ancho, alto, lejos_de))
+        # Las etiquetas van al final, encima de todo, ubicadas juntas para que no se pisen.
+        for texto, lugar in zip(textos, ubicar_etiquetas(pedidos, lienzo, separacion=6)):
+            self._dibujar_caja_de_etiqueta(p, texto, lugar, letra)
         p.end()
+
+    def _dibujar_flecha(self, p: QPainter, marca: MarcaEnPantalla, lienzo: Rect):
+        """Palo con borde negro y punta llena. Devuelve dónde va la etiqueta: junto a la cola."""
+        hasta = marca.rect.centro
+        desde = marca.desde or hasta
+        base, izquierda, derecha = cabeza_de_flecha(desde, hasta, LARGO_PUNTA, ANCHO_PUNTA)
+        for color, ancho in ((COLOR_BORDE, TRAZO_BORDE), (COLOR_MARCA, TRAZO)):
+            lapiz = QPen(QColor(color), ancho)
+            lapiz.setCapStyle(Qt.RoundCap)
+            p.setPen(lapiz)
+            p.drawLine(QPointF(*desde), QPointF(*base))
+        lapiz = QPen(QColor(COLOR_BORDE), 4)
+        lapiz.setJoinStyle(Qt.RoundJoin)
+        p.setPen(lapiz)
+        p.setBrush(QColor(COLOR_MARCA))
+        p.drawPolygon(QPolygonF([QPointF(*hasta), QPointF(*izquierda), QPointF(*derecha)]))
+        r = TRAZO_BORDE / 2
+        return Rect(desde[0] - r, desde[1] - r, 2 * r, 2 * r), hasta
+
+    def _dibujar_paso(self, p: QPainter, marca: MarcaEnPantalla, adentro: Rect, lienzo: Rect) -> Rect:
+        """Anillo alrededor del punto y un círculo lleno con el número. Devuelve la zona que ocupa."""
+        anillo = correr_adentro(marca.rect, adentro)
+        self._dibujar_forma(p, Forma.CIRCULO, anillo)
+        cx, cy = insignia_de_paso(anillo, RADIO_INSIGNIA + 2, lienzo)
+        r = RADIO_INSIGNIA
+        p.setPen(QPen(QColor(COLOR_BORDE), 4))
+        p.setBrush(QColor(COLOR_MARCA))
+        p.drawEllipse(QPointF(cx, cy), r, r)
+        p.setFont(QFont("Segoe UI", LETRA_PASO, QFont.Bold))
+        p.setPen(QColor(COLOR_BORDE))
+        p.drawText(QRectF(cx - r, cy - r, 2 * r, 2 * r), Qt.AlignCenter, str(marca.numero))
+        insignia = Rect(cx - r - 2, cy - r - 2, 2 * r + 4, 2 * r + 4)
+        return unir(agrandar(anillo, TRAZO_BORDE / 2), insignia)
 
     def _dibujar_forma(self, p: QPainter, forma: Forma, zona: Rect) -> None:
         caja = QRectF(zona.x, zona.y, zona.ancho, zona.alto)
@@ -175,13 +285,7 @@ class Capa(QWidget):
             else:
                 p.drawRoundedRect(caja, 6, 6)
 
-    def _dibujar_etiqueta(self, p: QPainter, texto: str, zona: Rect, lienzo: Rect) -> None:
-        letra = QFont("Segoe UI", LETRA_ETIQUETA, QFont.Bold)
-        medidas = QFontMetricsF(letra)
-        texto = medidas.elidedText(texto, Qt.ElideRight, max(50.0, lienzo.ancho - 4 * RELLENO_ETIQUETA))
-        ancho = medidas.horizontalAdvance(texto) + 2 * RELLENO_ETIQUETA
-        alto = medidas.height() + RELLENO_ETIQUETA
-        lugar = ubicar_etiqueta(zona, ancho, alto, lienzo, separacion=TRAZO_BORDE / 2 + 6)
+    def _dibujar_caja_de_etiqueta(self, p: QPainter, texto: str, lugar: Rect, letra: QFont) -> None:
         caja = QRectF(lugar.x, lugar.y, lugar.ancho, lugar.alto)
         camino = QPainterPath()
         camino.addRoundedRect(caja, 8, 8)
@@ -191,3 +295,22 @@ class Capa(QWidget):
         p.setFont(letra)
         p.setPen(QColor(COLOR_BORDE))
         p.drawText(caja, Qt.AlignCenter, texto)
+
+
+_VK_LBUTTON = 0x01
+_VK_RBUTTON = 0x02
+_SM_SWAPBUTTON = 23
+
+
+def _boton_principal_apretado() -> bool:
+    """Si el botón principal del mouse está apretado (o se apretó desde la última mirada).
+
+    Solo lee el estado del botón; no intercepta nada. Respeta el mouse para zurdos.
+    """
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    tecla = _VK_RBUTTON if user32.GetSystemMetrics(_SM_SWAPBUTTON) else _VK_LBUTTON
+    return bool(user32.GetAsyncKeyState(tecla) & 0x8001)
