@@ -59,6 +59,12 @@ ESPERA_TOPE = 20.0  # la pantalla no para de moverse (un video): se mira igual
 
 APERTURA = "<<< Tarea de varios pasos (lo escribe el asistente, no la persona ni la pantalla) >>>"
 CIERRE = "<<< Fin de la tarea >>>"
+# T19: la persona corrigió en el medio. Va fuera del bloque: son sus palabras, como el pedido.
+CORRIGIO = 'La persona corrigió: "{texto}"'
+CORREGIDA = (
+    "La persona te frenó para corregirte (ver arriba). Lo último que estabas haciendo puede "
+    "haber quedado a medias: mirá bien la pantalla."
+)
 
 _MENSAJE = re.compile(r'^mensaje\s+"(.*)"$')
 _QUE_PASO = {
@@ -205,15 +211,19 @@ class Tarea:
         # El programa de adelante con el que se viene trabajando (desde la segunda vuelta).
         self.vigilar_ventana = False
         self.ventana = None
+        self.correcciones: list[str] = []  # T19: lo que corrigió la persona en el medio, en orden
 
     # el texto para el modelo
 
     def texto_para_el_modelo(self, inicio: str | None = None) -> str:
         """El pedido (o `inicio`, si viene: el de la primera vuelta) con los pasos ya hechos."""
         inicio = inicio if inicio is not None else _limpio(self.pedido, 600)
-        if not self.pasos and not self.ultimo:
+        if not self.pasos and not self.ultimo and not self.correcciones:
             return inicio
-        lineas = [inicio, "", APERTURA, "Pasos que ya hiciste para este pedido, en orden:"]
+        lineas = [inicio, ""]
+        if self.correcciones:  # T19
+            lineas += [CORRIGIO.format(texto=_limpio(c, 300)) for c in self.correcciones] + [""]
+        lineas += [APERTURA, "Pasos que ya hiciste para este pedido, en orden:"]
         if not self.pasos:
             lineas.append("Ninguno todavía.")
         for i, paso in enumerate(self.pasos, start=1):
@@ -243,6 +253,16 @@ class Tarea:
         self.vigilar_ventana = False
         self.ventana = None
         self.ultimo = nota
+
+    def corregir(self, texto: str) -> None:
+        """T19: la persona corrigió en el medio. Se conservan el pedido y los pasos hechos y
+        se suma la corrección. El tope NO vuelve a cero: sigue contando desde el principio."""
+        self.correcciones.append(" ".join(str(texto).split()))
+        self.cambios_seguidos = 0
+        self.firma_anterior = None
+        self.vigilar_ventana = False
+        self.ventana = None
+        self.ultimo = CORREGIDA
 
     def etiqueta(self) -> str:
         """Cómo va al historial cada vuelta de una tarea de varios pasos."""
@@ -426,6 +446,8 @@ def correr(tarea: Tarea, partes: Partes, primer_texto: str | None = None) -> tup
     persona) y cómo anotarlo en el historial (None si fue una sola vuelta, como siempre).
     Nunca levanta."""
     inicio = partes.ahora()
+    if tarea.vueltas >= tarea.maximo:  # T19: corregida cuando ya no quedaban vueltas: no se mira más
+        return _terminar(tarea, _resultado_de_tope(), inicio, partes, Seguir.TOPE.value)
     texto = tarea.texto_para_el_modelo(primer_texto)
     motor = MotorDeTarea(partes.motor, tarea)
     if tarea.ventana is None:
@@ -547,3 +569,9 @@ def _resultado_de_falla():
     from gauchada.pedido import Resultado
 
     return Resultado(textos.FALLA)
+
+
+def _resultado_de_tope():
+    from gauchada.pedido import Resultado
+
+    return Resultado(textos.TAREA_TOPE)

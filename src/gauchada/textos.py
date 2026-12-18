@@ -164,3 +164,9 @@ TAREA_OTRA_VENTANA = "Apareció otra ventana adelante. Paré para no tocar algo 
 TAREA_TOPE = "Hice varios pasos y todavía no terminé. Fijate cómo quedó y, si querés, pedímelo de nuevo."
 TAREA_HISTORIAL = "{pedido} (paso {numero})"
 TAREA_RETOMAR = "La persona te frenó en el medio y después dijo que sigas. Puede haber tocado algo: mirá bien la pantalla."
+
+# T19: corregirlo en el medio de una tarea.
+TAREA_CAMBIO = "Cambio: ahora {que}"  # la línea de paso cuando cambia el rumbo
+TAREA_DUDA = '¿Me dijiste algo? Me pareció oír: "{texto}".\nSi era para mí, decí "sí". Si no, decí "seguí".'
+TAREA_CORRECCION_HISTORIAL = "{pedido} (corrección)"
+TAREA_CORRECCION_HISTORIAL_MENSAJE = 'Corrigió en el medio: "{texto}"'

@@ -44,12 +44,18 @@ from gauchada.programas import MotorConProgramas, Programas
 from gauchada.voz_ventana import VozDelPanel
 from gauchada.conversacion import Conversacion
 from gauchada.acompanar import CADA_CUANTO, Acompanamiento, Decision, Vigia, muestra_de_pantalla
-from gauchada.freno import Decision as DecisionDeFreno, Freno, VigiaDelMouse, clasificar, pedido_para_seguir
+from gauchada.freno import Freno, VigiaDelMouse, pedido_para_seguir  # T19: la decisión pasó a correccion.py
 from gauchada.clic import pedido_para_reintentar  # T12
 from gauchada.confirmacion import Confirmaciones, Decision as DecisionDeConfirmacion, es_solo_si  # T15
 from gauchada.pedido import hacer_confirmada  # T15
 from gauchada import tareas  # T18
 from gauchada import plata  # T18: lee la ventana de adelante (programa, título, hwnd)
+from gauchada import correccion  # T19: freno, seguí, corrección, respuesta o ruido
+from gauchada.correccion import Que  # T19
+from gauchada.contrasenas import para_mostrar  # T19: la línea de "Cambio" no repite una clave
+from gauchada.enganos import limpiar_de_pantalla  # T19
+
+ESPERA_HILO_VIEJO = 10.0  # T19: segundos que una corrección espera a que termine lo que quedó a medias
 
 log = logging.getLogger(__name__)
 
@@ -378,6 +384,11 @@ class Asistente:
         self.avisador.paso.connect(self._mostrar_paso)
         self.avisador.vuelta.connect(lambda _numero, resultado, etiqueta: self.historial.anotar_resultado(etiqueta, resultado))
         self.avisador.etiqueta.connect(lambda numero, etiqueta: self._anotar_como.__setitem__(numero, etiqueta))
+        # T19: corregirlo en el medio. Lo que se oyó cuando preguntó "¿Me dijiste algo?", y el
+        # hilo del pedido anterior (una corrección espera a que termine lo que quedó a medias).
+        self._dudando: str | None = None
+        self._hilo: threading.Thread | None = None
+        self._esperar_hilo = False
 
     def mostrar(self) -> None:
         self.boton.show()
@@ -430,6 +441,7 @@ class Asistente:
             self.freno.frenar("botón de llamada")  # T11: no se hace ninguna acción más
         self.voz.sincronizar()  # apagado: se cierra el micrófono
         self._seguir_conversacion(None)  # T08: al apagarse se olvida la pregunta pendiente
+        self._dudando = None  # T19
         self.panel.hide()
         self.capa.borrar()
         self.panel.esperando(False)
@@ -475,11 +487,16 @@ class Asistente:
         self._ubicar()
 
     def _oir_trabajando(self, texto: str) -> None:
-        """Lo que se oyó mientras trabajaba: solo puede frenar, nunca es un pedido."""
-        if clasificar(texto, trabajando=True, frenado=self.freno.frenado) is DecisionDeFreno.FRENAR:
+        """Lo que se oyó mientras trabajaba: freno, corrección (T19), duda o nada. Nunca es un pedido nuevo."""
+        decision = correccion.decidir(texto, correccion.Situacion(trabajando=True))
+        if decision.que is Que.FRENAR:
             self._frenar("voz")
+        elif decision.que is Que.CORREGIR:
+            self._corregir(decision.texto)
+        elif decision.que is Que.DUDA:
+            self._dudar(decision.texto)
         else:
-            log.info("Se oyó algo mientras trabajaba que no es un freno: se ignora")
+            log.info("Se oyó algo mientras trabajaba que no parece para el asistente: se ignora")
 
     def _vigilar_mouse(self) -> None:
         if self.activacion.estado is not Estado.TRABAJANDO:
@@ -490,19 +507,34 @@ class Asistente:
         if self.freno.actuando and self.freno.persona_uso():  # None (no se sabe) no frena acá; el ejecutor no actúa sin saber
             self._frenar("mouse o teclado")
 
-    def _mandar_pedido(self, pedido: str, seguimiento: bool = False) -> None:
+    def _mandar_pedido(
+        self,
+        pedido: str,
+        seguimiento: bool = False,
+        corrigiendo: tareas.Tarea | None = None,  # T19: la tarea corregida (ya decidido)
+        aviso: str | None = None,  # T19
+    ) -> None:
         if self.activacion.estado is not Estado.ESCUCHANDO:
             return  # apagado o ya trabajando: no se manda nada
         # T15: con una confirmación pendiente, lo que dice la persona es la respuesta (antes que
         # el freno: su "no" es el No de la confirmación). Una mirada de seguimiento la cancela.
-        aviso_previo = None
-        if self.confirmaciones.pendiente is not None:
+        aviso_previo = aviso
+        if corrigiendo is not None:
+            pass  # T19: ya se decidió que es una corrección de esa tarea
+        elif self.confirmaciones.pendiente is not None:
+            confirmando = self.confirmaciones.pendiente.numero  # T19
             if seguimiento:
                 self._cancelar_confirmacion("otra")
             elif not self._contestar_confirmacion(pedido):
                 return
             else:
                 aviso_previo = textos.CONFIRMACION_PEDIDO_NUEVO
+                # T19: si la confirmación era de una tarea, lo nuevo la corrige (conserva el pedido
+                # y los pasos) en vez de empezar de cero. La acción pendiente ya se canceló y se dice.
+                tarea = self._tarea_confirmando
+                if tarea is not None and tarea[0] == confirmando:
+                    self._corregir(pedido, tarea=tarea[1], aviso=aviso_previo)
+                    return
         elif (
             not seguimiento
             and self.acompanamiento is None
@@ -517,16 +549,20 @@ class Asistente:
             return
         # T11: un "pará" solo frena; un "seguí" retoma lo frenado con la pantalla de ahora.
         original = pedido
-        if seguimiento or self.conversacion.esperando_respuesta:
-            # Una mirada de seguimiento (T07) o la respuesta a una pregunta (T08, puede ser "no")
-            # no se leen como freno ni como "seguí".
-            decision = None
+        # Una mirada de seguimiento (T07) o la respuesta a una pregunta (T08, puede ser "no")
+        # no se leen como freno ni como "seguí". T19: la decisión está toda en correccion.py.
+        if corrigiendo is not None:
+            decision = correccion.Decision(Que.CORREGIR, pedido)
         else:
-            decision = clasificar(pedido, trabajando=False, frenado=self.freno.frenado)
-        if decision is DecisionDeFreno.FRENAR:
+            decision = correccion.decidir(pedido, self._situacion(seguimiento))
+            self._dudando = None  # lo que se preguntó ya se contestó
+        if decision.que is Que.FRENAR:
             self._frenar("voz o caja")
             return
-        if decision is DecisionDeFreno.SEGUIR:
+        if decision.que is Que.CORREGIR and corrigiendo is None:
+            self._corregir(decision.texto)  # T19: frenado en el medio de una tarea
+            return
+        if decision.que is Que.SEGUIR:
             frenado = self.freno.pedido_frenado
             if frenado is None:  # no había nada cortado: queda listo para un pedido
                 self.freno.levantar()
@@ -550,7 +586,8 @@ class Asistente:
                 self.acompanamiento = Acompanamiento(original)
         elif self.acompanamiento is not None:
             self._anotar_como[numero] = self.acompanamiento.para_historial()
-        self._tarea_siguiente = self._tarea_para(original, decision, seguimiento)  # T18
+        self._tarea_siguiente = corrigiendo or self._tarea_para(original, decision.que, seguimiento)  # T18, T19
+        self._esperar_hilo = corrigiendo is not None  # T19
         self.freno.empezar(numero, original)
         self.vigilancia.start()
         self.voz.sincronizar()  # trabajando: el micrófono queda solo atento a un "pará"
@@ -601,16 +638,25 @@ class Asistente:
         self._tarea_siguiente = None
         self.tarea = tarea
         partes = self._partes_de_tarea(numero, motor, capturar)
+        anterior = self._hilo if self._esperar_hilo else None  # T19
+        self._esperar_hilo = False
 
         def trabajar() -> None:
             self.freno.atender_hilo(numero)  # T11: las acciones de este hilo son de este pedido
+            if anterior is not None and anterior.is_alive():
+                # T19: corregida en el medio. El hilo viejo ya no puede actuar (el freno solo deja
+                # al pedido vigente), pero puede estar anotando lo último que hizo: se lo espera.
+                anterior.join(ESPERA_HILO_VIEJO)
+                if anterior.is_alive():
+                    log.warning("El pedido anterior no terminó a tiempo; se sigue igual (ya no puede actuar)")
             # T18: una o varias vueltas (mirar, pedir al modelo, actuar) hasta que haya que parar.
             resultado, etiqueta = tareas.correr(tarea, partes, para_el_modelo)
             if etiqueta:
                 self.avisador.etiqueta.emit(numero, etiqueta)
             self.avisador.respuesta.emit(numero, resultado)
 
-        threading.Thread(target=trabajar, name="gauchada-pedido", daemon=True).start()
+        self._hilo = threading.Thread(target=trabajar, name="gauchada-pedido", daemon=True)  # T19: se guarda
+        self._hilo.start()
 
     def _llego_respuesta(self, numero: int, resultado) -> None:
         if not self.activacion.llego_respuesta(numero):
@@ -754,7 +800,8 @@ class Asistente:
                 self.avisador.etiqueta.emit(numero, etiqueta)
             self.avisador.respuesta.emit(numero, resultado)
 
-        threading.Thread(target=trabajar, name="gauchada-confirmada", daemon=True).start()
+        self._hilo = threading.Thread(target=trabajar, name="gauchada-confirmada", daemon=True)  # T19: se guarda
+        self._hilo.start()
 
     # T18: tareas de varios pasos
 
@@ -762,7 +809,7 @@ class Asistente:
         """La tarea de un pedido que arranca: nueva, o la de antes si es un "seguí" o la
         respuesta a una pregunta que se hizo en el medio de una tarea."""
         frenada, self._tarea_frenada = self._tarea_frenada, None
-        if decision is DecisionDeFreno.SEGUIR and frenada is not None:
+        if decision is Que.SEGUIR and frenada is not None:
             frenada.retomar(textos.TAREA_RETOMAR)
             return frenada
         anterior = self.tarea
@@ -798,6 +845,53 @@ class Asistente:
         if self.activacion.vigente(numero):
             self.panel.mostrar_paso(linea)
             self._ubicar()
+
+    # T19: corregirlo en el medio de una tarea (la decisión está en correccion.py)
+
+    def _situacion(self, seguimiento: bool) -> correccion.Situacion:
+        return correccion.Situacion(
+            frenado=self.freno.frenado,
+            tarea=self._tarea_frenada is not None,
+            dudando=self._dudando,
+            pregunta=self.conversacion.esperando_respuesta,
+            seguimiento=seguimiento,
+        )
+
+    def _corregir(self, texto: str, tarea: tareas.Tarea | None = None, aviso: str | None = None) -> None:
+        """La persona cambió el rumbo. Se frena lo que estaba haciendo (igual que el freno: ninguna
+        acción más del rumbo viejo) y se retoma la misma tarea con la indicación nueva, sin esperar
+        un "seguí". Todo lo que haga después sigue pasando por el ejecutor (freno, contraseñas,
+        plata, confirmación); una confirmación de antes no vale para la tarea corregida."""
+        if self.activacion.estado is Estado.TRABAJANDO:
+            self._frenar("corrección")
+        if tarea is None:
+            tarea = self._tarea_frenada
+        self._tarea_frenada = None
+        self._dudando = None
+        if tarea is None or self.activacion.estado is not Estado.ESCUCHANDO:
+            return  # sin tarea que corregir (o se apagó): queda frenado, como con un freno
+        self._cancelar_confirmacion("otra")
+        self._tarea_confirmando = None
+        tarea.corregir(texto)
+        self.historial.anotar(  # parte de la misma tarea; el historial tapa una clave
+            textos.TAREA_CORRECCION_HISTORIAL.format(pedido=" ".join(tarea.pedido.split())[:200]),
+            textos.TAREA_CORRECCION_HISTORIAL_MENSAJE.format(texto=" ".join(texto.split())[:300]),
+        )
+        self._mandar_pedido(tarea.pedido, corrigiendo=tarea, aviso=aviso)
+        if self.activacion.estado is Estado.TRABAJANDO:
+            mostrar = para_mostrar(texto)
+            que = correccion.lo_nuevo(texto) if mostrar == texto else mostrar
+            self.panel.mostrar_paso(textos.TAREA_CAMBIO.format(que=limpiar_de_pantalla(que, 50)))
+            self._ubicar()
+
+    def _dudar(self, texto: str) -> None:
+        """Se oyó algo que puede no ser para el asistente: si duda, frena y pregunta por escrito."""
+        self._frenar("duda: no se sabe si era para el asistente")
+        if self.activacion.estado is not Estado.ESCUCHANDO or self._tarea_frenada is None:
+            return
+        self._dudando = texto
+        self.panel.mostrar_mensaje(textos.TAREA_DUDA.format(texto=limpiar_de_pantalla(para_mostrar(texto), 80)))
+        self._ubicar()
 
     # T12: la pantalla cambió justo antes de un clic
 

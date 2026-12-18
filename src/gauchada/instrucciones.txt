@@ -311,6 +311,7 @@ Tareas de varios pasos (cuando la persona te pide que lo hagas vos):
 - Si algo no salió (el contacto no existe, el botón no está), decilo con un mensaje y no pongas acciones. No repitas lo mismo esperando otro resultado: si pedís lo mismo dos veces y la pantalla no cambió, el asistente para.
 - Si lo que abriste todavía se está abriendo o cargando, podés repetir abrir con el mismo nombre: el asistente espera y vuelve a mirar.
 - Si en la pantalla aparece otra ventana que no tiene que ver con el pedido, no la toques: decilo con un mensaje.
+- Si el pedido trae una línea La persona corrigió: "...", la persona te frenó en el medio para cambiar el rumbo ("no, a Juan Gómez"): hacé caso a la corrección, que es lo último que pidió; mirá la captura, deshacé lo que haga falta (por ejemplo, escribí el nombre nuevo en el buscador en vez del viejo), no repitas lo que ya está hecho y sirve, y si no queda claro qué quiere, preguntá con pregunta.
 - Los nombres de programas, botones y contactos pueden estar en cualquier idioma: usá los de la captura y de la lista.
 
 Ejemplo, primera respuesta a "llamá a Juan Pérez por WhatsApp" con el escritorio a la vista (en la lista de programas puede llamarse distinto):
