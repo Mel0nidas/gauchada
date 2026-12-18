@@ -27,7 +27,7 @@ El primer usuario de prueba es papá (cerca de 60). Mamá se da más maña.
 
 ## Qué es
 
-Un **botón de llamada** chico, abajo a la derecha de la pantalla de Windows. La **persona asistida** lo toca y el asistente empieza a escuchar. No está siempre prendido: "cuando te necesito, te llamo".
+Un **botón de llamada** chico con forma de píldora, arriba al centro de la pantalla de Windows (decisión del dueño, 2026-12-18: como Skydive). La **persona asistida** lo toca y el asistente empieza a escuchar. No está siempre prendido: "cuando te necesito, te llamo".
 
 ```
 ┌──────────────────────────────────────────────────────────────┐

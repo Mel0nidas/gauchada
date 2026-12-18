@@ -21,7 +21,7 @@ El programa que escucha a la persona asistida y le responde con mensajes, marcas
 _Avoid_: ayudante, guía, agente, bot
 
 **Botón de llamada**:
-El botón chico, abajo a la derecha de la pantalla, con el que la persona asistida activa al asistente.
+La píldora chica, arriba al centro de la pantalla, con la que la persona asistida activa al asistente.
 _Avoid_: botón AYUDA, atajo, hotkey
 
 **Activación**:
