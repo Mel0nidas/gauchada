@@ -174,3 +174,60 @@ def test_salida_rara_en_la_llamada_es_falla():
     with pytest.raises(ErrorDelMotor) as e:
         motor(EjecutorFalso(stdout=b"basura")).responder("hola", CAPTURA)
     assert e.value.tipo is TipoDeError.FALLA
+
+
+# --- cancelar (T02) ---
+
+import sys
+import threading
+import time
+
+
+def test_ejecutor_por_defecto_se_puede_cancelar():
+    m = MotorClaudeCode(instrucciones="x")
+    assert m._ejecutar == m._correr_cancelable
+
+
+def test_correr_cancelable_devuelve_la_salida():
+    m = MotorClaudeCode(instrucciones="x")
+    proceso = m._ejecutar([sys.executable, "-c", "print('hola')"], capture_output=True, timeout=30)
+    assert proceso.returncode == 0
+    assert proceso.stdout.strip() == b"hola"
+
+
+def test_cancelar_sin_proceso_no_hace_nada_y_lo_siguiente_anda():
+    m = MotorClaudeCode(instrucciones="x")
+    m.cancelar()
+    proceso = m._ejecutar([sys.executable, "-c", "print(1)"], capture_output=True, timeout=30)
+    assert proceso.returncode == 0
+
+
+def test_cancelar_termina_el_proceso_en_curso():
+    m = MotorClaudeCode(instrucciones="x")
+    resultado = {}
+
+    def correr():
+        try:
+            m._ejecutar([sys.executable, "-c", "import time; time.sleep(60)"], capture_output=True, timeout=90)
+            resultado["fin"] = "terminó normal"
+        except ErrorDelMotor as e:
+            resultado["fin"] = e
+
+    hilo = threading.Thread(target=correr)
+    inicio = time.monotonic()
+    hilo.start()
+    while m._proceso is None and time.monotonic() - inicio < 10:
+        time.sleep(0.05)
+    m.cancelar()
+    hilo.join(timeout=15)
+    assert not hilo.is_alive()
+    assert time.monotonic() - inicio < 15
+    assert isinstance(resultado["fin"], ErrorDelMotor)
+    assert resultado["fin"].tipo is TipoDeError.FALLA
+    assert m._proceso is None
+
+
+def test_correr_cancelable_respeta_el_tiempo_limite():
+    m = MotorClaudeCode(instrucciones="x")
+    with pytest.raises(subprocess.TimeoutExpired):
+        m._ejecutar([sys.executable, "-c", "import time; time.sleep(60)"], capture_output=True, timeout=1)

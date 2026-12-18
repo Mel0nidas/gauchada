@@ -17,6 +17,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import threading
 from enum import Enum
 from importlib import resources
 from pathlib import Path
@@ -109,7 +110,11 @@ class MotorClaudeCode:
         self.modelo = modelo
         self.tiempo_limite = tiempo_limite
         self.ejecutable = ejecutable
-        self._ejecutar = ejecutar
+        # Con el ejecutor de siempre se usa uno propio que se puede cancelar (T02).
+        self._ejecutar = self._correr_cancelable if ejecutar is subprocess.run else ejecutar
+        self._proceso: subprocess.Popen | None = None
+        self._cancelado = False
+        self._candado = threading.Lock()
         self._hay_internet = comprobar_internet
         self.instrucciones = instrucciones if instrucciones is not None else leer_instrucciones()
 
@@ -167,6 +172,63 @@ class MotorClaudeCode:
             return leer_salida_json(salida)
         except ErrorDelMotor as e:
             raise self._error_de_conexion_o(e.tipo, e.detalle) from e
+
+    # --- cancelar (T02) ---
+
+    def cancelar(self) -> None:
+        """Termina el proceso de claude en curso, si hay uno. Se puede llamar desde otro hilo.
+
+        Si no hay ninguno corriendo no hace nada: lo que todavía no arrancó lo frena
+        quien llama (ver `activacion.MotorVigilado`).
+        """
+        with self._candado:
+            proceso = self._proceso
+            if proceso is None or proceso.poll() is not None:
+                return
+            self._cancelado = True
+        _terminar(proceso)
+
+    def _correr_cancelable(self, comando, *, timeout=None, capture_output=False, **opciones):
+        """Como `subprocess.run`, pero guarda el proceso para poder cancelarlo."""
+        if capture_output:
+            opciones["stdout"] = subprocess.PIPE
+            opciones["stderr"] = subprocess.PIPE
+        with self._candado:
+            self._cancelado = False
+            proceso = subprocess.Popen(comando, **opciones)
+            self._proceso = proceso
+        try:
+            try:
+                salida, errores = proceso.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                _terminar(proceso)
+                proceso.communicate()
+                raise
+        finally:
+            with self._candado:
+                self._proceso = None
+                cancelado, self._cancelado = self._cancelado, False
+        if cancelado:
+            raise ErrorDelMotor(TipoDeError.FALLA, "cancelado")
+        return subprocess.CompletedProcess(comando, proceso.returncode, salida, errores)
+
+
+def _terminar(proceso: subprocess.Popen) -> None:
+    """Termina el proceso y los que haya abierto."""
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(proceso.pid), "/T", "/F"],
+                capture_output=True,
+                timeout=5,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    try:
+        proceso.kill()
+    except OSError:
+        pass
 
 
 class MotorDeMentira:

@@ -11,3 +11,8 @@ SIN_INTERNET = "No me puedo conectar a internet. Fijate que el wifi ande y prob�
 DEMORA = "Estoy tardando demasiado. Probá de nuevo en un ratito."
 FALLA = "Ahora no puedo ayudarte. Probá de nuevo en un ratito. Si sigue sin andar, llamá a tu familiar."
 SIN_CAPTURA = "No pude mirar tu pantalla. Probá de nuevo."
+
+# T02: lo que dice el botón de llamada en cada estado de la activación.
+BOTON_APAGADO = "Tocame"
+BOTON_ESCUCHANDO = "Te escucho"
+BOTON_TRABAJANDO = "Pensando"
