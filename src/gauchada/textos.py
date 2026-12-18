@@ -17,3 +17,8 @@ SIN_SESION = "Todavía no puedo ayudarte: me falta que me conecten. Llamá a {fa
 SIN_CUPO_HOY = "Por hoy no puedo ayudarte más."
 SIN_CUPO_POR_AHORA = "Por ahora no puedo ayudarte más."
 SIN_CUPO = "Vuelvo {cuando}. Si es urgente, llamá a {familiar}."
+
+# T02: lo que dice el botón de llamada en cada estado de la activación.
+BOTON_APAGADO = "Tocame"
+BOTON_ESCUCHANDO = "Te escucho"
+BOTON_TRABAJANDO = "Pensando"

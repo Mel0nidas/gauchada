@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from gauchada import textos
+from gauchada.activacion import Activacion, Estado, MotorVigilado, captura_vigilada
 from gauchada.captura import excluir_de_capturas, sacar_captura
 from gauchada.motor import Motor, MotorClaudeCode
 from gauchada.pedido import atender_pedido
@@ -42,6 +43,18 @@ AZUL = "#0b3d91"
 AMARILLO = "#ffd400"
 NEGRO = "#111111"
 BLANCO = "#ffffff"
+VERDE = "#0a7a2f"
+
+# T02: el botón de llamada con su cartel abajo. Cada estado tiene color, dibujo y texto propios.
+ANCHO_BOTON = 170
+ALTO_CARTEL = 44
+ALTO_BOTON = DIAMETRO + 8 + ALTO_CARTEL
+# estado: (color del círculo, color del dibujo, dibujo, texto del cartel)
+_ASPECTO = {
+    Estado.APAGADO: (AZUL, BLANCO, "?", textos.BOTON_APAGADO),
+    Estado.ESCUCHANDO: (VERDE, BLANCO, "\u270e", textos.BOTON_ESCUCHANDO),  # lápiz: escribí
+    Estado.TRABAJANDO: (AMARILLO, NEGRO, "\u2022\u2022\u2022", textos.BOTON_TRABAJANDO),  # tres puntos: está pensando
+}
 
 _GWL_EXSTYLE = -20
 _WS_EX_NOACTIVATE = 0x08000000
@@ -70,33 +83,48 @@ class BotonDeLlamada(QWidget):
         super().__init__(None, _BANDERAS_ENCIMA | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setFixedSize(DIAMETRO, DIAMETRO)
+        self.setFixedSize(ANCHO_BOTON, ALTO_BOTON)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Tocame si necesitás ayuda")
-        self.activo = False
+        self.estado = Estado.APAGADO
 
     def paintEvent(self, _evento) -> None:  # noqa: N802 (nombre de Qt)
+        fondo, tinta, dibujo, cartel = _ASPECTO[self.estado]
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        x = (ANCHO_BOTON - DIAMETRO) // 2
+        # Activo: anillo negro grueso además del blanco, para que se note aunque no se distinga el color.
+        if self.estado is not Estado.APAGADO:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(NEGRO))
+            p.drawEllipse(x, 0, DIAMETRO, DIAMETRO)
         p.setPen(QPen(QColor(BLANCO), 4))
-        p.setBrush(QColor(AMARILLO if self.activo else AZUL))
-        p.drawEllipse(3, 3, DIAMETRO - 6, DIAMETRO - 6)
-        p.setPen(QColor(NEGRO if self.activo else BLANCO))
-        letra = QFont("Segoe UI", 40, QFont.Bold)
-        p.setFont(letra)
-        p.drawText(self.rect(), Qt.AlignCenter, "?")
+        p.setBrush(QColor(fondo))
+        p.drawEllipse(x + 4, 4, DIAMETRO - 8, DIAMETRO - 8)
+        p.setPen(QColor(tinta))
+        p.setFont(QFont("Segoe UI Symbol", 40, QFont.Bold))
+        p.drawText(x, 0, DIAMETRO, DIAMETRO, Qt.AlignCenter, dibujo)
+        # Cartel abajo, del mismo color, con letra grande.
+        caja = self.rect().adjusted(2, DIAMETRO + 8, -2, -2)
+        p.setPen(QPen(QColor(BLANCO), 3))
+        p.setBrush(QColor(fondo))
+        p.drawRoundedRect(caja, 12, 12)
+        p.setPen(QColor(tinta))
+        p.setFont(QFont("Segoe UI", 16, QFont.Bold))
+        p.drawText(caja, Qt.AlignCenter, cartel)
 
     def mousePressEvent(self, evento) -> None:  # noqa: N802
         if evento.button() == Qt.LeftButton:
             self.tocado.emit()
 
-    def marcar_activo(self, activo: bool) -> None:
-        self.activo = activo
+    def mostrar_estado(self, estado: Estado) -> None:
+        self.estado = estado
         self.update()
 
 
 class PanelDelPedido(QWidget):
     mandar = Signal(str)
+    usado = Signal()  # la persona escribió algo: el minuto vuelve a empezar
 
     def __init__(self) -> None:
         super().__init__(None, _BANDERAS_ENCIMA)
@@ -125,6 +153,7 @@ class PanelDelPedido(QWidget):
         self.caja = QLineEdit()
         self.caja.setPlaceholderText(textos.AYUDA_CAJA)
         self.caja.returnPressed.connect(self._mandar)
+        self.caja.textEdited.connect(lambda _texto: self.usado.emit())
 
         self.boton = QPushButton(textos.BOTON_MANDAR)
         self.boton.setCursor(Qt.PointingHandCursor)
@@ -174,9 +203,13 @@ class Asistente:
         self.avisador.respuesta.connect(self._llego_respuesta)
         self.boton.tocado.connect(self._tocar_boton)
         self.panel.mandar.connect(self._mandar_pedido)
-        self.numero_de_pedido = 0
-        self.trabajando = False
         self.excluidas = False
+        self.activacion = Activacion()
+        self.panel.usado.connect(self.activacion.usar)
+        # Cada segundo se fija si pasó el minuto sin uso.
+        self.reloj = QTimer()
+        self.reloj.timeout.connect(self._revisar_minuto)
+        self.reloj.start(1000)
 
     def mostrar(self) -> None:
         self.boton.show()
@@ -192,21 +225,17 @@ class Asistente:
 
     def _ubicar(self) -> None:
         zona = QGuiApplication.primaryScreen().availableGeometry()
-        x = zona.right() - DIAMETRO - MARGEN
-        y = zona.bottom() - DIAMETRO - MARGEN
+        x = zona.right() - self.boton.width() - MARGEN
+        y = zona.bottom() - self.boton.height() - MARGEN
         self.boton.move(x, y)
         self.panel.adjustSize()
         self.panel.move(QPoint(x - self.panel.width() - 16, zona.bottom() - self.panel.height() - MARGEN))
 
     def _tocar_boton(self) -> None:
-        if self.panel.isVisible():
-            self.panel.hide()
-            self.boton.marcar_activo(False)
-            # Si había un pedido en curso, su respuesta se descarta al llegar.
-            self.numero_de_pedido += 1
-            self.trabajando = False
-            self.panel.esperando(False)
+        if self.activacion.activa:
+            self._apagar(self.activacion.apagar())
             return
+        self.activacion.tocar_boton()
         self.panel.mostrar_mensaje(textos.BIENVENIDA)
         self.panel.esperando(False)
         self._ubicar()
@@ -214,14 +243,29 @@ class Asistente:
         self.panel.raise_()
         self.panel.activateWindow()
         self.panel.caja.setFocus()
-        self.boton.marcar_activo(True)
+        self.boton.mostrar_estado(self.activacion.estado)
+
+    def _apagar(self, habia_pedido: bool) -> None:
+        """Deja todo apagado. Si había un pedido en curso, termina el proceso de claude."""
+        self.panel.hide()
+        self.panel.esperando(False)
+        self.boton.mostrar_estado(Estado.APAGADO)
+        if habia_pedido:
+            cancelar = getattr(self.motor, "cancelar", None)
+            if cancelar is not None:
+                # En otro hilo: terminar el proceso puede tardar un poco.
+                threading.Thread(target=cancelar, name="gauchada-cancelar", daemon=True).start()
+
+    def _revisar_minuto(self) -> None:
+        if self.activacion.revisar():
+            log.info("Pasó el minuto sin uso: se apaga")
+            self._apagar(False)
 
     def _mandar_pedido(self, pedido: str) -> None:
-        if self.trabajando:
-            return
-        self.trabajando = True
-        self.numero_de_pedido += 1
-        numero = self.numero_de_pedido
+        numero = self.activacion.empezar_pedido()
+        if numero is None:
+            return  # apagado o ya trabajando: no se manda nada
+        self.boton.mostrar_estado(self.activacion.estado)
         self.panel.esperando(True)
         self.panel.mostrar_mensaje(textos.TRABAJANDO)
         self._ubicar()
@@ -234,6 +278,8 @@ class Asistente:
             QTimer.singleShot(200, lambda: self._capturar_escondido(numero, pedido))
 
     def _capturar_escondido(self, numero: int, pedido: str) -> None:
+        if not self.activacion.vigente(numero):
+            return  # se apagó en estos 200 ms: no se mira la pantalla
         carpeta = Path(tempfile.mkdtemp(prefix="gauchada-previa-"))
         previa: Path | None = None
         try:
@@ -256,16 +302,20 @@ class Asistente:
         self._arrancar_hilo(numero, pedido, capturar)
 
     def _arrancar_hilo(self, numero: int, pedido: str, capturar) -> None:
+        # Si la activación se apaga en el medio, no se mira la pantalla ni se manda nada.
+        motor = MotorVigilado(self.motor, self.activacion, numero)
+        capturar = captura_vigilada(self.activacion, numero, capturar)
+
         def trabajar() -> None:
-            texto = atender_pedido(pedido, self.motor, capturar)
+            texto = atender_pedido(pedido, motor, capturar)
             self.avisador.respuesta.emit(numero, texto)
 
         threading.Thread(target=trabajar, name="gauchada-pedido", daemon=True).start()
 
     def _llego_respuesta(self, numero: int, texto: str) -> None:
-        if numero != self.numero_de_pedido:
-            return  # la persona cerró el panel mientras se esperaba
-        self.trabajando = False
+        if not self.activacion.llego_respuesta(numero):
+            return  # la persona apagó mientras se esperaba
+        self.boton.mostrar_estado(self.activacion.estado)
         self.panel.esperando(False)
         self.panel.mostrar_mensaje(texto)
         self._ubicar()
