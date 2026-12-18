@@ -203,6 +203,16 @@ class PanelDelPedido(QWidget):
 
     def mostrar_mensaje(self, texto: str) -> None:
         self.mensaje.setText(texto)
+        self._ajustar_alto()
+
+    def _ajustar_alto(self) -> None:
+        """Que el mensaje entre entero: Qt se queda corto con un texto largo que corta en renglones."""
+        self.mensaje.ensurePolished()
+        self.mensaje.setMinimumHeight(0)
+        self.adjustSize()
+        ancho = self.mensaje.width()
+        if ancho > 0:
+            self.mensaje.setMinimumHeight(self.mensaje.heightForWidth(ancho))
         self.adjustSize()
 
     def mostrar_engano(self, si: bool) -> None:
@@ -214,7 +224,7 @@ class PanelDelPedido(QWidget):
             if si
             else ""
         )
-        self.adjustSize()
+        self._ajustar_alto()
 
     def esperando(self, si: bool) -> None:
         if si and self.con_aviso_de_engano:

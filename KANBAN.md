@@ -20,6 +20,7 @@ Para mover un ticket, se mueve su línea a otra columna. Diseño: `docs/2026-12-
 - [T08](tickets/T08-si-duda-pregunta.md) Si duda, pregunta
 - [T07](tickets/T07-acompanar-paso-a-paso.md) Acompañar: seguir solo hasta terminar
 - [T11](tickets/T11-freno-para-mouse-boton.md) Freno: "pará", el mouse o el botón · seguridad
+- [T17](tickets/T17-enganos-y-ordenes-en-pantalla.md) Engaños y órdenes escritas en la pantalla · seguridad
 
 ## En revisión
 
@@ -28,7 +29,6 @@ _(vacío)_
 ## En curso
 
 - [T12](tickets/T12-clic-con-cursor-propio.md) Hacer clic, con un cursor propio lento y visible · espera a T06, T11
-- [T17](tickets/T17-enganos-y-ordenes-en-pantalla.md) Engaños y órdenes escritas en la pantalla · seguridad · espera a T08
 
 ## Listo para arrancar
 
