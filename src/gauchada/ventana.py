@@ -39,6 +39,7 @@ from gauchada import configuracion
 from gauchada.historial import Historial
 from gauchada.acciones import Ejecutor
 from gauchada.programas import MotorConProgramas, Programas
+from gauchada.voz_ventana import VozDelPanel
 
 log = logging.getLogger(__name__)
 
@@ -235,6 +236,9 @@ class Asistente:
         self.excluidas = False
         self.activacion = Activacion()
         self.panel.usado.connect(self.activacion.usar)
+        # T03: el pedido por voz. El micrófono sigue al estado de la activación.
+        self.voz = VozDelPanel(self.panel, self.activacion, self._mandar_pedido, reubicar=self._ubicar)
+        self.panel.mandar.connect(lambda _texto: self.voz.pedido_escrito())
         # Cada segundo se fija si pasó el minuto sin uso.
         self.reloj = QTimer()
         self.reloj.timeout.connect(self._revisar_minuto)
@@ -259,6 +263,7 @@ class Asistente:
         # Las marcas se borran antes de cada captura; además se pide excluir la capa.
         self.capa.preparar()
         self._ubicar()
+        self.voz.cargar()  # en otro hilo: la ventana no se congela
 
     def _ubicar(self) -> None:
         zona = QGuiApplication.primaryScreen().availableGeometry()
@@ -282,9 +287,12 @@ class Asistente:
         self.panel.caja.setFocus()
         self.boton.mostrar_estado(self.activacion.estado)
         self._avisar_historial_si_falta()
+        if self._aviso_visto:  # el micrófono no se abre hasta que toque "Entendido"
+            self.voz.empezo_activacion()
 
     def _apagar(self, habia_pedido: bool) -> None:
         """Deja todo apagado. Si había un pedido en curso, termina el proceso de claude."""
+        self.voz.sincronizar()  # apagado: se cierra el micrófono
         self.panel.hide()
         self.capa.borrar()
         self.panel.esperando(False)
@@ -304,6 +312,7 @@ class Asistente:
         numero = self.activacion.empezar_pedido()
         if numero is None:
             return  # apagado o ya trabajando: no se manda nada
+        self.voz.sincronizar()  # trabajando: se cierra el micrófono
         self.boton.mostrar_estado(self.activacion.estado)
         self.capa.borrar()
         self.panel.esperando(True)
@@ -357,6 +366,7 @@ class Asistente:
         if not self.activacion.llego_respuesta(numero):
             return  # la persona apagó mientras se esperaba
         self._anotar_en_historial(numero, resultado)
+        self.voz.sincronizar()  # escuchando de nuevo: se abre el micrófono
         self.boton.mostrar_estado(self.activacion.estado)
         self.panel.esperando(False)
         self.panel.mostrar_mensaje(resultado.texto)
@@ -387,6 +397,7 @@ class Asistente:
         self._aviso_visto = True
         self.activacion.usar()
         self.panel.mostrar_aviso(False)
+        self.voz.empezo_activacion()
         self._ubicar()
 
 

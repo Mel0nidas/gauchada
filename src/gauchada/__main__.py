@@ -28,6 +28,10 @@ def _opciones_de_inicio(argumentos: list[str]) -> int | None:
 
 
 if __name__ == "__main__":
+    if "--bajar-voz" in sys.argv[1:]:  # T03: baja una vez el modelo de voz a texto
+        from gauchada.voz import bajar_desde_consola
+
+        sys.exit(bajar_desde_consola())
     codigo = _opciones_de_inicio(sys.argv[1:])
     if codigo is not None:
         sys.exit(codigo)
