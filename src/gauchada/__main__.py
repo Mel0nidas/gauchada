@@ -1,7 +1,10 @@
 """Gauchada: asistente de pantalla para personas a las que les cuesta la computadora."""
 import sys
 
-from gauchada.ventana import main
+if "--familiar" in sys.argv[1:]:
+    from gauchada.panel_familiar import main
+else:
+    from gauchada.ventana import main
 
 
 def _opciones_de_inicio(argumentos: list[str]) -> int | None:

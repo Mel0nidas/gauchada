@@ -1,0 +1,75 @@
+"""Configuración que deja el familiar: notas, nombre y teléfono.
+
+Se guarda en un archivo JSON legible en `%LOCALAPPDATA%\\Gauchada\\configuracion.json`.
+Si el archivo no existe o está roto, se usan valores vacíos y el asistente sigue andando.
+La ruta se puede pasar a mano (para los tests).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+NOMBRE_ARCHIVO = "configuracion.json"
+LARGO_MAXIMO_NOTAS = 2000  # caracteres
+LARGO_MAXIMO_NOMBRE = 80
+LARGO_MAXIMO_TELEFONO = 40
+
+
+@dataclass
+class Configuracion:
+    notas: str = ""
+    nombre_familiar: str = ""
+    telefono_familiar: str = ""
+
+    def recortada(self) -> "Configuracion":
+        """Copia con cada campo limpio y dentro de su largo máximo."""
+        return Configuracion(
+            notas=self.notas.strip()[:LARGO_MAXIMO_NOTAS],
+            nombre_familiar=" ".join(self.nombre_familiar.split())[:LARGO_MAXIMO_NOMBRE],
+            telefono_familiar=" ".join(self.telefono_familiar.split())[:LARGO_MAXIMO_TELEFONO],
+        )
+
+
+def carpeta_por_defecto() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Gauchada"
+
+
+def ruta_por_defecto() -> Path:
+    return carpeta_por_defecto() / NOMBRE_ARCHIVO
+
+
+def cargar(ruta: Path | None = None) -> Configuracion:
+    """Lee la configuración. Nunca levanta: ante cualquier problema, valores vacíos."""
+    ruta = ruta or ruta_por_defecto()
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return Configuracion()
+    except (OSError, ValueError) as e:
+        log.warning("No se pudo leer la configuración (%s); se usan valores vacíos.", e)
+        return Configuracion()
+    if not isinstance(datos, dict):
+        log.warning("Configuración con forma inesperada; se usan valores vacíos.")
+        return Configuracion()
+    valores = {}
+    for campo in ("notas", "nombre_familiar", "telefono_familiar"):
+        valor = datos.get(campo, "")
+        valores[campo] = valor if isinstance(valor, str) else ""
+    return Configuracion(**valores).recortada()
+
+
+def guardar(configuracion: Configuracion, ruta: Path | None = None) -> Configuracion:
+    """Guarda la configuración (recortada) y devuelve lo que quedó guardado."""
+    ruta = ruta or ruta_por_defecto()
+    limpia = configuracion.recortada()
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    temporal = ruta.with_name(ruta.name + ".nuevo")
+    temporal.write_text(json.dumps(asdict(limpia), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporal, ruta)
+    return limpia
