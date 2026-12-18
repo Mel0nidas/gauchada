@@ -34,6 +34,8 @@ from gauchada.motor import Motor, MotorClaudeCode
 from gauchada.pedido import atender_pedido
 from gauchada.notas import MotorConNotas
 from gauchada.panel_familiar import conectar_al_boton
+from gauchada import configuracion
+from gauchada.historial import Historial
 
 log = logging.getLogger(__name__)
 
@@ -128,6 +130,7 @@ class BotonDeLlamada(QWidget):
 class PanelDelPedido(QWidget):
     mandar = Signal(str)
     usado = Signal()  # la persona escribió algo: el minuto vuelve a empezar
+    entendido = Signal()  # T21: la persona tocó "Entendido" en el aviso del historial
 
     def __init__(self) -> None:
         super().__init__(None, _BANDERAS_ENCIMA)
@@ -172,6 +175,13 @@ class PanelDelPedido(QWidget):
         interno.addWidget(self.mensaje)
         interno.addLayout(fila)
 
+        # T21: aviso del historial con su botón "Entendido", escondido salvo la primera vez.
+        self.boton_entendido = QPushButton(textos.BOTON_ENTENDIDO)
+        self.boton_entendido.setCursor(Qt.PointingHandCursor)
+        self.boton_entendido.clicked.connect(self.entendido.emit)
+        self.boton_entendido.hide()
+        interno.addWidget(self.boton_entendido)
+
     def _mandar(self) -> None:
         texto = self.caja.text().strip()
         if not texto:
@@ -188,6 +198,17 @@ class PanelDelPedido(QWidget):
         self.boton.setEnabled(not si)
         if not si:
             self.caja.clear()
+            self.caja.setFocus()
+
+    def mostrar_aviso(self, si: bool) -> None:
+        """T21: el aviso del historial reemplaza a la caja hasta que toque "Entendido"."""
+        self.caja.setVisible(not si)
+        self.boton.setVisible(not si)
+        self.boton_entendido.setVisible(si)
+        self.mostrar_mensaje(textos.AVISO_HISTORIAL if si else textos.BIENVENIDA)
+        if si:
+            self.boton_entendido.setFocus()
+        else:
             self.caja.setFocus()
 
 
@@ -214,6 +235,12 @@ class Asistente:
         self.reloj = QTimer()
         self.reloj.timeout.connect(self._revisar_minuto)
         self.reloj.start(1000)
+        # T21: historial (al arrancar se borran los días viejos) y aviso de la primera vez.
+        self.historial = Historial()
+        self.historial.limpiar_viejos()
+        self._pedido_en_curso: tuple[int, str] | None = None
+        self._aviso_visto = False
+        self.panel.entendido.connect(self._entendio_el_aviso)
 
     def mostrar(self) -> None:
         self.boton.show()
@@ -250,6 +277,7 @@ class Asistente:
         self.panel.activateWindow()
         self.panel.caja.setFocus()
         self.boton.mostrar_estado(self.activacion.estado)
+        self._avisar_historial_si_falta()
 
     def _apagar(self, habia_pedido: bool) -> None:
         """Deja todo apagado. Si había un pedido en curso, termina el proceso de claude."""
@@ -311,6 +339,7 @@ class Asistente:
 
     def _arrancar_hilo(self, numero: int, pedido: str, capturar) -> None:
         # Si la activación se apaga en el medio, no se mira la pantalla ni se manda nada.
+        self._pedido_en_curso = (numero, pedido)  # T21: para anotarlo en el historial
         motor = MotorVigilado(self.motor, self.activacion, numero)
         capturar = captura_vigilada(self.activacion, numero, capturar)
 
@@ -323,6 +352,7 @@ class Asistente:
     def _llego_respuesta(self, numero: int, resultado) -> None:
         if not self.activacion.llego_respuesta(numero):
             return  # la persona apagó mientras se esperaba
+        self._anotar_en_historial(numero, resultado)
         self.boton.mostrar_estado(self.activacion.estado)
         self.panel.esperando(False)
         self.panel.mostrar_mensaje(resultado.texto)
@@ -331,6 +361,29 @@ class Asistente:
         # Que el botón y el panel queden por encima de la capa.
         self.boton.raise_()
         self.panel.raise_()
+
+    # T21: historial y aviso
+
+    def _anotar_en_historial(self, numero: int, resultado) -> None:
+        if self._pedido_en_curso is None or self._pedido_en_curso[0] != numero:
+            log.warning("Respuesta sin pedido conocido: no se anota en el historial")
+            return
+        self.historial.anotar_resultado(self._pedido_en_curso[1], resultado)  # nunca levanta
+        self._pedido_en_curso = None
+
+    def _avisar_historial_si_falta(self) -> None:
+        if not self._aviso_visto:
+            self._aviso_visto = configuracion.aviso_historial_visto()
+        if not self._aviso_visto:
+            self.panel.mostrar_aviso(True)
+            self._ubicar()
+
+    def _entendio_el_aviso(self) -> None:
+        configuracion.marcar_aviso_historial_visto()
+        self._aviso_visto = True
+        self.activacion.usar()
+        self.panel.mostrar_aviso(False)
+        self._ubicar()
 
 
 def _preparar_registro() -> None:

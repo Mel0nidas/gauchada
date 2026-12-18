@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -26,6 +26,7 @@ class Configuracion:
     notas: str = ""
     nombre_familiar: str = ""
     telefono_familiar: str = ""
+    aviso_historial_visto: bool = False  # T21: la persona asistida ya leyó el aviso del historial
 
     def recortada(self) -> "Configuracion":
         """Copia con cada campo limpio y dentro de su largo máximo."""
@@ -33,6 +34,7 @@ class Configuracion:
             notas=self.notas.strip()[:LARGO_MAXIMO_NOTAS],
             nombre_familiar=" ".join(self.nombre_familiar.split())[:LARGO_MAXIMO_NOMBRE],
             telefono_familiar=" ".join(self.telefono_familiar.split())[:LARGO_MAXIMO_TELEFONO],
+            aviso_historial_visto=self.aviso_historial_visto is True,
         )
 
 
@@ -61,6 +63,7 @@ def cargar(ruta: Path | None = None) -> Configuracion:
     for campo in ("notas", "nombre_familiar", "telefono_familiar"):
         valor = datos.get(campo, "")
         valores[campo] = valor if isinstance(valor, str) else ""
+    valores["aviso_historial_visto"] = datos.get("aviso_historial_visto") is True
     return Configuracion(**valores).recortada()
 
 
@@ -73,3 +76,15 @@ def guardar(configuracion: Configuracion, ruta: Path | None = None) -> Configura
     temporal.write_text(json.dumps(asdict(limpia), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(temporal, ruta)
     return limpia
+
+
+def aviso_historial_visto(ruta: Path | None = None) -> bool:
+    return cargar(ruta).aviso_historial_visto
+
+
+def marcar_aviso_historial_visto(ruta: Path | None = None) -> None:
+    """Deja anotado que la persona asistida ya vio el aviso. Nunca levanta."""
+    try:
+        guardar(replace(cargar(ruta), aviso_historial_visto=True), ruta)
+    except OSError:
+        log.exception("No se pudo guardar que se vio el aviso del historial")
