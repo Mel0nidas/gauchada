@@ -30,6 +30,8 @@ from gauchada import textos
 from gauchada.captura import excluir_de_capturas, sacar_captura
 from gauchada.motor import Motor, MotorClaudeCode
 from gauchada.pedido import atender_pedido
+from gauchada.notas import MotorConNotas
+from gauchada.panel_familiar import conectar_al_boton
 
 log = logging.getLogger(__name__)
 
@@ -286,8 +288,9 @@ def main() -> None:
     _preparar_registro()
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
-    asistente = Asistente(MotorClaudeCode())
+    asistente = Asistente(MotorConNotas(MotorClaudeCode()))
     asistente.mostrar()
+    panel_del_familiar = conectar_al_boton(asistente.boton)  # noqa: F841 (hay que guardar la referencia)
     log.info("Gauchada arrancó")
     # Para probar: Ctrl+C en la terminal cierra el asistente. El temporizador le da
     # a Python la oportunidad de atender la señal mientras corre Qt.
