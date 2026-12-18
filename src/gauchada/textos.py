@@ -22,3 +22,6 @@ SIN_CUPO = "Vuelvo {cuando}. Si es urgente, llamá a {familiar}."
 BOTON_APAGADO = "Tocame"
 BOTON_ESCUCHANDO = "Te escucho"
 BOTON_TRABAJANDO = "Pensando"
+
+# T04: cuando Claude solo marca, sin mensaje.
+MIRA_LA_MARCA = "Mirá lo que te marqué en la pantalla."

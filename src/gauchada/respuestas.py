@@ -1,6 +1,7 @@
 """Interpreta el idioma de respuestas de Claude (ver tickets/LEEME.md).
 
-Para T01 solo se reconocen `mensaje "..."` y `listo`. Toda otra línea se descarta
+Se reconocen `mensaje "..."`, `listo` y las marcas `marca recuadro X Y ANCHO ALTO "etiqueta"`
+y `marca circulo X Y RADIO "etiqueta"` (píxeles de la captura). Toda otra línea se descarta
 y se anota en el log local; nunca se ejecuta algo a medias.
 """
 
@@ -11,22 +12,31 @@ import re
 from dataclasses import dataclass, field
 
 from gauchada import textos
+from gauchada.marcas import Marca
 
 log = logging.getLogger(__name__)
 
 _MENSAJE = re.compile(r'^mensaje\s+"(.*)"$')
 _LISTO = re.compile(r"^listo$")
+_NUM = r"(\d+(?:[.,]\d+)?)"
+_RECUADRO = re.compile(rf'^marca\s+recuadro\s+{_NUM}\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')
+_CIRCULO = re.compile(rf'^marca\s+c[ií]rculo\s+{_NUM}\s+{_NUM}\s+{_NUM}(?:\s+"(.*)")?$')
+
+
+def _numero(texto: str) -> float:
+    return float(texto.replace(",", "."))
 
 
 @dataclass
 class Respuesta:
     mensajes: list[str] = field(default_factory=list)
     listo: bool = False
+    marcas: list[Marca] = field(default_factory=list)
     descartadas: list[str] = field(default_factory=list)
 
     @property
     def tiene_ordenes(self) -> bool:
-        return bool(self.mensajes) or self.listo
+        return bool(self.mensajes) or bool(self.marcas) or self.listo
 
 
 def interpretar(texto: str) -> Respuesta:
@@ -44,6 +54,18 @@ def interpretar(texto: str) -> Respuesta:
                 respuesta.descartadas.append(linea)
         elif _LISTO.match(linea):
             respuesta.listo = True
+        elif m := _RECUADRO.match(linea):
+            x, y, ancho, alto = (_numero(g) for g in m.groups()[:4])
+            if ancho > 0 and alto > 0:
+                respuesta.marcas.append(Marca.recuadro(x, y, ancho, alto, (m.group(5) or "").strip()))
+            else:
+                respuesta.descartadas.append(linea)
+        elif m := _CIRCULO.match(linea):
+            x, y, radio = (_numero(g) for g in m.groups()[:3])
+            if radio > 0:
+                respuesta.marcas.append(Marca.circulo(x, y, radio, (m.group(4) or "").strip()))
+            else:
+                respuesta.descartadas.append(linea)
         else:
             respuesta.descartadas.append(linea)
     for linea in respuesta.descartadas:
@@ -56,9 +78,15 @@ def texto_para_mostrar(texto: str) -> str:
 
     Si no vino ninguna línea válida, se muestra el texto crudo.
     """
-    respuesta = interpretar(texto)
+    return texto_de(interpretar(texto), texto)
+
+
+def texto_de(respuesta: Respuesta, texto: str) -> str:
+    """Como `texto_para_mostrar`, con la respuesta ya interpretada."""
     if respuesta.mensajes:
         return "\n".join(respuesta.mensajes)
+    if respuesta.marcas:
+        return textos.MIRA_LA_MARCA
     if respuesta.listo:
         return textos.LISTO
     crudo = texto.strip()

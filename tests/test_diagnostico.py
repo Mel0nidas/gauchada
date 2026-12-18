@@ -223,12 +223,12 @@ def test_motor_simula_sin_llamar(monkeypatch, valor, tipo):
 ])
 def test_cada_simulacion_tiene_su_mensaje(monkeypatch, tmp_path, valor, esperado):
     monkeypatch.setenv("GAUCHADA_SIMULAR", valor)
-    assert atender_pedido("hola", motor_que_no_debe_llamar(), lambda d: d) == esperado
+    assert atender_pedido("hola", motor_que_no_debe_llamar(), lambda d: d).texto == esperado
 
 
 def test_simulacion_sin_cupo_dice_la_hora(monkeypatch):
     monkeypatch.setenv("GAUCHADA_SIMULAR", "sin_cupo")
-    texto = atender_pedido("hola", motor_que_no_debe_llamar(), lambda d: d)
+    texto = atender_pedido("hola", motor_que_no_debe_llamar(), lambda d: d).texto
     assert texto.startswith("Por hoy no puedo ayudarte más. Vuelvo ")
     assert "a la" in texto and texto.endswith("Si es urgente, llamá a tu familiar.")
 

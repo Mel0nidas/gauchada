@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from gauchada import textos
 from gauchada.activacion import Activacion, Estado, MotorVigilado, captura_vigilada
+from gauchada.capa import Capa
 from gauchada.captura import excluir_de_capturas, sacar_captura
 from gauchada.motor import Motor, MotorClaudeCode
 from gauchada.pedido import atender_pedido
@@ -193,7 +194,7 @@ class PanelDelPedido(QWidget):
 class _Avisador(QObject):
     """Lleva la respuesta del hilo de trabajo a la ventana."""
 
-    respuesta = Signal(int, str)
+    respuesta = Signal(int, object)  # número de pedido y pedido.Resultado
 
 
 class Asistente:
@@ -201,6 +202,7 @@ class Asistente:
         self.motor = motor
         self.boton = BotonDeLlamada()
         self.panel = PanelDelPedido()
+        self.capa = Capa()
         self.avisador = _Avisador()
         self.avisador.respuesta.connect(self._llego_respuesta)
         self.boton.tocado.connect(self._tocar_boton)
@@ -223,6 +225,8 @@ class Asistente:
         )
         if not self.excluidas:
             log.warning("No se pudo excluir las ventanas de las capturas; se van a esconder al capturar.")
+        # Las marcas se borran antes de cada captura; además se pide excluir la capa.
+        self.capa.preparar()
         self._ubicar()
 
     def _ubicar(self) -> None:
@@ -250,6 +254,7 @@ class Asistente:
     def _apagar(self, habia_pedido: bool) -> None:
         """Deja todo apagado. Si había un pedido en curso, termina el proceso de claude."""
         self.panel.hide()
+        self.capa.borrar()
         self.panel.esperando(False)
         self.boton.mostrar_estado(Estado.APAGADO)
         if habia_pedido:
@@ -268,6 +273,7 @@ class Asistente:
         if numero is None:
             return  # apagado o ya trabajando: no se manda nada
         self.boton.mostrar_estado(self.activacion.estado)
+        self.capa.borrar()
         self.panel.esperando(True)
         self.panel.mostrar_mensaje(textos.TRABAJANDO)
         self._ubicar()
@@ -309,18 +315,22 @@ class Asistente:
         capturar = captura_vigilada(self.activacion, numero, capturar)
 
         def trabajar() -> None:
-            texto = atender_pedido(pedido, motor, capturar)
-            self.avisador.respuesta.emit(numero, texto)
+            resultado = atender_pedido(pedido, motor, capturar)
+            self.avisador.respuesta.emit(numero, resultado)
 
         threading.Thread(target=trabajar, name="gauchada-pedido", daemon=True).start()
 
-    def _llego_respuesta(self, numero: int, texto: str) -> None:
+    def _llego_respuesta(self, numero: int, resultado) -> None:
         if not self.activacion.llego_respuesta(numero):
             return  # la persona apagó mientras se esperaba
         self.boton.mostrar_estado(self.activacion.estado)
         self.panel.esperando(False)
-        self.panel.mostrar_mensaje(texto)
+        self.panel.mostrar_mensaje(resultado.texto)
         self._ubicar()
+        self.capa.mostrar_marcas(resultado.marcas, resultado.escala)
+        # Que el botón y el panel queden por encima de la capa.
+        self.boton.raise_()
+        self.panel.raise_()
 
 
 def _preparar_registro() -> None:

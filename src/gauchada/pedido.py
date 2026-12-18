@@ -8,12 +8,14 @@ from __future__ import annotations
 import logging
 import shutil
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
 from gauchada import diagnostico, textos
+from gauchada.marcas import Escala, Marca, medir_captura
 from gauchada.motor import ErrorDelMotor, Motor, TipoDeError
-from gauchada.respuestas import texto_para_mostrar
+from gauchada.respuestas import interpretar, texto_de
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +28,19 @@ _MENSAJES_DE_ERROR = {
 }
 
 
+@dataclass
+class Resultado:
+    """Lo que vuelve de un pedido: el texto para el panel y las marcas para la capa.
+
+    Las marcas están en píxeles de la captura; `escala` dice de qué captura son.
+    Si no hay escala, no hay marcas.
+    """
+
+    texto: str
+    marcas: list[Marca] = field(default_factory=list)
+    escala: Escala | None = None
+
+
 def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
     if error.tipo is TipoDeError.SIN_SESION:
         return diagnostico.texto_sin_sesion(familiar)
@@ -34,26 +49,39 @@ def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
     return _MENSAJES_DE_ERROR.get(error.tipo, textos.FALLA)
 
 
-def atender_pedido(pedido: str, motor: Motor, capturar: Capturar) -> str:
-    """Devuelve siempre un texto para mostrarle a la persona; nunca levanta."""
+def atender_pedido(pedido: str, motor: Motor, capturar: Capturar) -> Resultado:
+    """Devuelve siempre un resultado para mostrarle a la persona; nunca levanta."""
     pedido = pedido.strip()
     if not pedido:
-        return textos.PEDIDO_VACIO
+        return Resultado(textos.PEDIDO_VACIO)
     carpeta = Path(tempfile.mkdtemp(prefix="gauchada-captura-"))
     try:
         try:
             ruta = capturar(carpeta / "pantalla.jpg")
         except Exception:
             log.exception("No se pudo sacar la captura")
-            return textos.SIN_CAPTURA
+            return Resultado(textos.SIN_CAPTURA)
+        escala: Escala | None
+        try:
+            escala = medir_captura(ruta)
+        except Exception:
+            log.warning("No se pudo medir la captura; no se van a dibujar marcas")
+            escala = None
         try:
             crudo = motor.responder(pedido, ruta)
         except ErrorDelMotor as e:
             log.warning("El motor falló: %s", e)
-            return mensaje_de_error(e)
+            return Resultado(mensaje_de_error(e))
         except Exception:
             log.exception("Error inesperado en el motor")
-            return textos.FALLA
-        return texto_para_mostrar(crudo)
+            return Resultado(textos.FALLA)
+        respuesta = interpretar(crudo)
+        if respuesta.marcas and escala is None:
+            # Sin saber el tamaño de la captura no se puede ubicar la marca: mejor no dibujarla.
+            log.warning("Se descartan %d marcas por no tener la escala", len(respuesta.marcas))
+            if not respuesta.mensajes:
+                return Resultado(textos.FALLA)
+            respuesta.marcas = []
+        return Resultado(texto_de(respuesta, crudo), respuesta.marcas, escala)
     finally:
         shutil.rmtree(carpeta, ignore_errors=True)

@@ -39,10 +39,13 @@ def sacar_captura(destino: Path) -> Path:
     """Saca UNA captura de la pantalla principal, la achica y la guarda en JPEG."""
     from PIL import ImageGrab
 
+    from gauchada.marcas import comentario_de_escala, escala_de_imagen
+
     img = ImageGrab.grab()  # sin all_screens: solo la pantalla principal
     ancho, alto = img.size
-    escala = min(1.0, LADO_MAXIMO / max(ancho, alto))
-    if escala < 1.0:
-        img = img.resize((round(ancho * escala), round(alto * escala)))
-    img.convert("RGB").save(destino, "JPEG", quality=80)
+    escala = escala_de_imagen(ancho, alto, LADO_MAXIMO)
+    if escala.factor < 1.0:
+        img = img.resize((escala.ancho_imagen, escala.alto_imagen))
+    # El tamaño real de la pantalla queda guardado dentro del JPEG (ver marcas.medir_captura).
+    img.convert("RGB").save(destino, "JPEG", quality=80, comment=comentario_de_escala(ancho, alto))
     return destino
