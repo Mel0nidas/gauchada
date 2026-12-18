@@ -25,6 +25,7 @@ from gauchada.clic import TIPOS as TIPOS_DE_CLIC, Clicador  # T12
 from gauchada.elementos import Elemento  # T12
 from gauchada.marcas import Escala, Marca  # T12
 from gauchada import confirmacion  # T15
+from gauchada.escribir import Escritor, normalizar_atajo  # T13
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +41,7 @@ class Accion:
 
     tipo: str
     objetivo: str
+    texto: str = ""  # T13: lo que hay que escribir (no va al historial)
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,7 @@ class Ejecutada:
 
     @property
     def salio_bien(self) -> bool:
-        return self.resultado in ("abierto", "traido", "buscado", "clic")
+        return self.resultado in ("abierto", "traido", "buscado", "clic", "escrito", "desplazado", "atajo")  # T13
 
 
 @dataclass
@@ -92,12 +94,15 @@ class Ejecutor:
         clicador: Clicador | None = None,  # T12
         leer_ventana: Callable[[], confirmacion.Ventana | None] = confirmacion.leer_ventana_de_adelante,  # T15
         guardia_de_plata: plata.Guardia | None = None,  # T16
+        escritor: Escritor | None = None,  # T13
     ) -> None:
         self.leer_ventana = leer_ventana  # T15: qué programa está adelante
         self._confirmadas: set[int] = set()  # T15: cada Sí se usa una sola vez
         self._candado_confirmadas = threading.Lock()
         self.guardia_de_plata = guardia_de_plata or plata.Guardia()  # T16: siempre hay una
         self.clicador = clicador or Clicador()  # T12
+        # T13: usa el mismo clicador (para tocar el campo, y su freno y su cursor).
+        self.escritor = escritor or Escritor(clicador=self.clicador)
         self._pantalla: tuple[list[Elemento], Escala | None] = ([], None)  # T12: la de la captura
         self._abrir_busqueda = abrir_busqueda
         self.programas = programas
@@ -109,6 +114,10 @@ class Ejecutor:
             "abrir": self.abrir,
             "buscar": self.buscar,  # T10
             **{tipo: self.clic for tipo in TIPOS_DE_CLIC},  # T12: clic, doble, derecho
+            "escribir": self.escribir,  # T13
+            "bajar": self.desplazar,  # T13
+            "subir": self.desplazar,  # T13
+            "atajo": self.atajo,  # T13
         }
 
     def _anotar(self, hecha: Ejecutada) -> Ejecutada:
@@ -266,10 +275,34 @@ class Ejecutor:
         hecho = self.clicador.hacer(accion.tipo, accion.objetivo, elementos, escala, self.puede_seguir)
         return Ejecutada(accion, hecho.resultado, hecho.detalle, marca=hecho.marca), hecho.texto
 
+    def escribir(self, accion: Accion) -> tuple[Ejecutada, str | None]:
+        """T13: toca el campo `#N` y escribe `accion.texto` de a poco (ver escribir.py).
+
+        Apagado por defecto, con el mismo interruptor del clic. Nunca en una contraseña,
+        nunca Enter: el texto va como caracteres y sin saltos de línea.
+        """
+        elementos, escala = self._pantalla
+        hecho = self.escritor.escribir(accion.objetivo, accion.texto, elementos, escala, self.puede_seguir)
+        return Ejecutada(accion, hecho.resultado, hecho.detalle, marca=hecho.marca), hecho.texto
+
+    def desplazar(self, accion: Accion) -> tuple[Ejecutada, str | None]:
+        """T13: `bajar` o `subir` un poco la ventana de adelante."""
+        hecho = self.escritor.desplazar(accion.tipo, self.puede_seguir)
+        return Ejecutada(accion, hecho.resultado, hecho.detalle, marca=hecho.marca), hecho.texto
+
+    def atajo(self, accion: Accion) -> tuple[Ejecutada, str | None]:
+        """T13: un atajo de la lista cerrada (copiar, pegar, deshacer, cerrar pestaña)."""
+        hecho = self.escritor.atajo(accion.objetivo, self.puede_seguir)
+        return Ejecutada(accion, hecho.resultado, hecho.detalle, marca=hecho.marca), hecho.texto
+
     # --- T15: confirmación ---
 
     def _confirmacion_necesaria(self, accion: Accion, del_modelo: str | None) -> confirmacion.Pendiente | None:
         """Si la acción espera el Sí de la persona: la pide el modelo o la exige el código."""
+        # T13 + T15: un atajo fuera de la lista cerrada (Enter incluido) no se hace nunca; no se
+        # pregunta "¿lo hago?" por algo que después se rechaza: lo rechaza el escritor y lo dice.
+        if accion.tipo == "atajo" and normalizar_atajo(accion.objetivo) is None:
+            return None
         elementos, escala = self._pantalla
         leida: list[confirmacion.Ventana | None] = []
 

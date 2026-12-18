@@ -239,8 +239,7 @@ def destino_de(accion, elementos: list[Elemento], escala: Escala | None) -> Dest
 
 def _texto_de(accion) -> str:
     """El texto que escribiría la acción (T13 puede traerlo aparte o dentro del objetivo)."""
-    texto = getattr(accion, "texto", None)
-    return str(texto) if texto is not None else str(getattr(accion, "objetivo", "") or "")
+    return f'{getattr(accion, "objetivo", "") or ""} {getattr(accion, "texto", "") or ""}'
 
 
 def _teclas(accion) -> list[str]:

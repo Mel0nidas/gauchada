@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Gauchada prueba de escritura web</title>
+<style>
+  body { font: 16px sans-serif; margin: 20px; }
+  input, textarea, div.editable { display: block; width: 360px; margin: 8px 0; font-size: 16px; }
+  div.editable { border: 1px solid #888; min-height: 60px; }
+  #registro { white-space: pre; font-size: 12px; color: #444; }
+</style>
+</head>
+<body>
+<!-- Página de prueba de T13 (abrir con un navegador de perfil temporal, ver escribir_punta_a_punta.py).
+     Nada se manda a ningún lado: no hay formulario ni red. Enter y Tab se anotan. -->
+<p>Prueba de escritura web</p>
+<input id="campo" aria-label="Campo web" autocomplete="off">
+<input id="clave" type="password" aria-label="Clave web" autocomplete="off">
+<textarea id="area" aria-label="Area web"></textarea>
+<div id="editable" class="editable" contenteditable="true" aria-label="Mensaje web" role="textbox"></div>
+<div id="registro"></div>
+<div style="height: 3000px; background: linear-gradient(#fff, #ccd);">Abajo hay más página, para probar bajar y subir.</div>
+<script>
+  const registro = document.getElementById("registro");
+  let tecla = "";  // si llegó un Enter, Tab o Escape, queda en el título para siempre
+  function anotar(t) {
+    registro.textContent += t + "\n";
+    if (t.startsWith("tecla")) tecla = "[" + t + "] ";
+    document.title = tecla + "Gauchada prueba: " + t.slice(0, 80);
+  }
+  for (const id of ["campo", "area", "editable"]) {
+    const el = document.getElementById(id);
+    el.addEventListener("input", () => anotar(id + ": " + (el.value !== undefined ? el.value : el.textContent)));
+  }
+  document.getElementById("clave").addEventListener("input", (e) => anotar("clave: " + e.target.value.length + " letras"));
+  let quieto = null;
+  window.addEventListener("scroll", () => {
+    clearTimeout(quieto);
+    quieto = setTimeout(() => anotar("scroll " + Math.round(window.scrollY)), 150);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (["Enter", "Tab", "Escape"].includes(e.key)) anotar("tecla " + e.key);
+  });
+  const ciclar = new URLSearchParams(location.search).has("ciclar");
+  if (ciclar) {
+    const orden = ["campo", "clave", "area", "editable", null];
+    let i = 0;
+    setInterval(() => {
+      const id = orden[i % orden.length];
+      if (id) document.getElementById(id).focus(); else document.activeElement.blur();
+      anotar("foco " + id);
+      i++;
+    }, 1500);
+  }
+</script>
+</body>
+</html>

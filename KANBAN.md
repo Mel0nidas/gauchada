@@ -24,6 +24,7 @@ Para mover un ticket, se mueve su línea a otra columna. Diseño: `docs/2026-12-
 - [T12](tickets/T12-clic-con-cursor-propio.md) Hacer clic, con un cursor propio lento y visible · apagado hasta T14, T15 y T16
 - [T15](tickets/T15-confirmacion-si-no.md) Confirmación con Sí y No antes de enviar, llamar o borrar · seguridad
 - [T16](tickets/T16-banco-y-pagos-solo-guia.md) Banco y pagos: solo explica y marca · seguridad
+- [T13](tickets/T13-escribir-desplazarse-atajos.md) Escribir, desplazarse y usar atajos · apagado hasta la revisión de seguridad
 
 ## En revisión
 
@@ -31,7 +32,8 @@ _(vacío)_
 
 ## En curso
 
-- [T13](tickets/T13-escribir-desplazarse-atajos.md) Escribir, desplazarse y usar atajos · espera a T12
+- [T14](tickets/T14-contrasenas-fuera-de-limites.md) Contraseñas fuera de límites · seguridad · espera a T06, T13
+- [T18](tickets/T18-tarea-de-varios-pasos.md) Tarea de varios pasos hecha por el asistente · espera a T07, T13, T15
 
 ## Listo para arrancar
 
@@ -47,11 +49,9 @@ _(vacío)_
 
 ### Etapa 3 · Clic y escritura
 
-- [T14](tickets/T14-contrasenas-fuera-de-limites.md) Contraseñas fuera de límites · seguridad · espera a T06, T13
 
 ### Etapa 4 · Tareas largas
 
-- [T18](tickets/T18-tarea-de-varios-pasos.md) Tarea de varios pasos hecha por el asistente · espera a T07, T13, T15
 - [T19](tickets/T19-corregir-en-el-medio.md) Corregirlo mientras trabaja · espera a T03, T18
 
 ### Etapa 5 · Familiar y pasaje a la máquina de papá
