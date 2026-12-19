@@ -13,6 +13,7 @@ Usa tu propia cuenta de Claude a través de Claude Code: no hace falta clave de 
 - **Explica:** contesta con un mensaje corto cuando alcanza con eso.
 - **Abre y busca:** "abrime Spotify", "buscame el horario del banco".
 - **Hace clic y escribe por vos:** "poneme algo de Dire Straits". Viene apagado; se prende en las opciones.
+- **Sonido al instante:** "subí el volumen", "pausá la música", "siguiente tema".
 - **Sigue tareas de varios pasos** y se acuerda de lo que le pediste recién.
 - **Te escucha:** convierte tu voz a texto en tu propia computadora, sin mandar audio a ningún lado.
 - **Modo para personas mayores:** letra y botones grandes, opciones escondidas. Es una opción.
@@ -71,7 +72,7 @@ Para sacarlo, lo mismo con `--quitar-inicio`.
 
 - Solo Windows. Probado con Windows en inglés.
 - Un solo monitor.
-- Cada pedido tarda unos segundos: tiene que mirar la pantalla y consultarle a Claude.
+- Un pedido que pasa por Claude tarda entre 1 y 3 segundos; los atajos (abrir, sonido, la hora) son inmediatos.
 - Gasta del cupo de tu plan de Claude.
 
 ## Desarrollo

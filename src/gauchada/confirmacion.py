@@ -58,7 +58,8 @@ LARGO_NOMBRE = 50  # caracteres del nombre del elemento o de la ventana en la pr
 PALABRAS_DE_PEDIDO = 3  # una respuesta que no es sí ni no y tiene estas palabras o más es un pedido nuevo
 
 # Acciones que nunca piden confirmación: no mandan nada a nadie ni borran nada.
-SEGURAS = frozenset({"abrir", "buscar", "bajar", "subir"})
+SEGURAS = frozenset({"abrir", "buscar", "bajar", "subir", "sonido"})
+# sonido: teclas de volumen y música del teclado; no envían, no escriben ni tocan una ventana.
 # Acciones de teclado (T13). Se revisan las teclas.
 DE_TECLAS = frozenset({"atajo", "tecla", "teclas"})
 DE_ESCRIBIR = frozenset({"escribir"})

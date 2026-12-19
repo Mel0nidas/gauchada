@@ -43,7 +43,7 @@ class Memoria:
             objetivo, _, como = resto.rpartition(": ")
             if tipo == "abrir" and como in ("abierto", "traido"):
                 hecho.append(f"se abrió {objetivo[:60]}".replace('"', "'"))
-            elif como in ("buscado", "clic", "escrito", "desplazado", "atajo"):
+            elif como in ("buscado", "clic", "escrito", "desplazado", "atajo", "sonido"):
                 hecho.append(f"se hizo: {tipo}")
         self._pedidos.append((self.ahora(), pedido[:LARGO].replace('"', "'"), "; ".join(hecho)))
         del self._pedidos[:-MAXIMO]

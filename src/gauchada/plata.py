@@ -68,7 +68,7 @@ log = logging.getLogger(__name__)
 # Las únicas acciones que se hacen aunque adelante haya una pantalla de plata: no la tocan.
 # abrir: lanza un programa o trae adelante una ventana (también la del banco: traerla
 # está permitido, tocarla no). buscar: abre la búsqueda en el navegador.
-NO_TOCAN_LA_PANTALLA = frozenset({"abrir", "buscar"})
+NO_TOCAN_LA_PANTALLA = frozenset({"abrir", "buscar", "sonido"})  # sonido: teclas de volumen y música
 
 TIEMPO_LIMITE_DIRECCION = 1.0  # segundos para leer la barra de direcciones
 

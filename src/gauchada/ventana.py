@@ -47,6 +47,7 @@ from gauchada.capa import Brillo, Capa
 from gauchada.captura import excluir_de_capturas, sacar_captura
 from gauchada.motor import Motor, MotorClaudeCode
 from gauchada.pedido import atender_pedido
+from gauchada.adelanto import Adelanto
 from gauchada.elementos import leer_pantalla
 from gauchada.elementos import despertar as despertar_pantalla
 from gauchada.notas import MotorConNotas
@@ -633,6 +634,8 @@ class Asistente:
         # T08: si el modelo pregunta, la respuesta de la persona sigue el mismo hilo.
         self.conversacion = Conversacion()
         self.memoria = Memoria()  # lo que pidió hace un momento, para el contexto
+        # La pantalla se mira apenas se activa, mientras la persona habla: no se manda nada hasta el pedido.
+        self.adelanto = Adelanto(lambda destino: sacar_captura(destino), lambda escala: leer_pantalla(escala))
         self._corrido = False  # el asistente se corrió para no tapar un clic
         self._se_corrio = False
         # T07: acompañar paso a paso. Mientras hay marcas, se mira si la pantalla cambió.
@@ -755,13 +758,23 @@ class Asistente:
         if precalentar is not None and self.activacion.activa:
             threading.Thread(target=precalentar, name="gauchada-precalentar", daemon=True).start()
             # Y que el programa de adelante vaya mostrando sus botones (los tipo Chrome tardan).
-            threading.Thread(target=despertar_pantalla, name="gauchada-despertar", daemon=True).start()
+            if self.excluidas:  # de paso se mira la pantalla: queda lista para cuando llegue el pedido
+                threading.Thread(
+                    target=self.adelanto.mantener, args=(self._escuchando,), name="gauchada-adelanto", daemon=True
+                ).start()
+            else:
+                threading.Thread(target=despertar_pantalla, name="gauchada-despertar", daemon=True).start()
+
+    def _escuchando(self) -> bool:
+        """Si el asistente está esperando un pedido (ni apagado ni trabajando)."""
+        return self.activacion.estado is Estado.ESCUCHANDO and self.confirmaciones.pendiente is None
 
     def _apagar(self, habia_pedido: bool) -> None:
         """Deja todo apagado. Si había un pedido en curso, termina el proceso de claude."""
         enfriar = getattr(self.motor, "enfriar", None)
         if enfriar is not None:
             threading.Thread(target=enfriar, name="gauchada-enfriar", daemon=True).start()
+        self.adelanto.soltar()  # apagado no queda guardada ninguna captura
         self._cancelar_confirmacion("apagar")  # T15: apagado no se hace
         self._dejar_de_acompanar()  # T07
         self.vigilancia.stop()
@@ -1164,7 +1177,7 @@ class Asistente:
     def _atajo(self, texto: str):
         """ "Abrime X" con el nombre exacto de un programa: al instante, sin el modelo."""
         programas = getattr(self.ejecutor, "programas", None)
-        return atajos.abrir_directo(texto, getattr(programas, "buscar", None))
+        return atajos.directo(texto, getattr(programas, "buscar", None))
 
     def _partes_de_tarea(self, numero: int, motor, capturar) -> tareas.Partes:
         """Lo de verdad para el bucle. La primera captura es la de siempre; las demás, nuevas."""
@@ -1175,9 +1188,10 @@ class Asistente:
                 return primera.pop()(destino)
             return captura_vigilada(self.activacion, numero, sacar_captura)(destino)
 
+        capturar_rapido, leer_rapido = self.adelanto.envolver(capturar_vuelta, leer_pantalla)
         return tareas.Partes(
             atender=lambda texto, motor_, ejecutor: atender_pedido(
-                texto, motor_, capturar_vuelta, leer_pantalla, ejecutor, atajo=self._atajo
+                texto, motor_, capturar_rapido, leer_rapido, ejecutor, atajo=self._atajo
             ),
             motor=motor,
             ejecutor=self.ejecutor,

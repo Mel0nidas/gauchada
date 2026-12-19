@@ -19,6 +19,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 from datetime import datetime
 import threading
 from enum import Enum
@@ -181,6 +182,7 @@ class MotorClaudeCode:
             ejecutable,
             "-p",
             "--model", self.modelo,
+            "--effort", "low",  # piensa menos antes de contestar: medido, un 25 % más rápido en lo difícil
             "--tools", "",
             "--restricted",
             "--permission-prompts", "none",
@@ -338,7 +340,7 @@ class MotorClaudeCode:
             self._proceso = proceso
         try:
             try:
-                salida, errores = proceso.communicate(entrada, timeout=timeout)
+                salida, errores, codigo = _leer_hasta_la_respuesta(proceso, entrada, timeout)
             except subprocess.TimeoutExpired:
                 _terminar(proceso)
                 proceso.communicate()
@@ -349,7 +351,101 @@ class MotorClaudeCode:
                 cancelado, self._cancelado = self._cancelado, False
         if cancelado:
             raise ErrorDelMotor(TipoDeError.FALLA, "cancelado")
-        return subprocess.CompletedProcess(comando, proceso.returncode, salida, errores)
+        return subprocess.CompletedProcess(comando, codigo, salida, errores)
+
+
+def texto_del_asistente(renglon: str) -> str | None:
+    """De un renglón de `stream-json`, el texto de la respuesta del modelo. None si no lo es.
+
+    Los avisos que arma el propio claude (sin cupo, sin sesión, error de la API) no cuentan:
+    esos se diagnostican con el renglón del resultado, como siempre.
+    """
+    if '"assistant"' not in renglon:
+        return None
+    try:
+        datos = json.loads(renglon)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(datos, dict) or datos.get("type") != "assistant" or datos.get("error"):
+        return None
+    mensaje = datos.get("message")
+    if not isinstance(mensaje, dict) or mensaje.get("model") == "<synthetic>":
+        return None
+    partes = mensaje.get("content")
+    if not isinstance(partes, list):
+        return None
+    texto = "".join(p.get("text", "") for p in partes if isinstance(p, dict) and p.get("type") == "text")
+    return texto if texto.strip() else None
+
+
+def _leer_hasta_la_respuesta(proceso: subprocess.Popen, entrada: bytes | None, timeout: float | None):
+    """Manda el pedido y devuelve (salida, errores, código) apenas llega la respuesta del modelo.
+
+    claude tarda cerca de un segundo más en cerrar después de contestar: no se lo espera. Si en
+    vez de una respuesta llega un error, se lee todo hasta el final, como hace `communicate`.
+    """
+    import queue
+
+    renglones: queue.Queue[bytes | None] = queue.Queue()
+    errores: list[bytes] = []
+
+    def leer_salida() -> None:
+        try:
+            for renglon in proceso.stdout:
+                renglones.put(renglon)
+        except (OSError, ValueError):
+            pass
+        renglones.put(None)
+
+    def leer_errores() -> None:
+        try:
+            errores.append(proceso.stderr.read())
+        except (OSError, ValueError):
+            pass
+
+    def mandar() -> None:
+        try:
+            if entrada is not None:
+                proceso.stdin.write(entrada)
+            proceso.stdin.close()
+        except (OSError, ValueError):
+            pass
+
+    hilos = [threading.Thread(target=f, daemon=True) for f in (leer_salida, leer_errores)]
+    if proceso.stdin is not None:
+        hilos.append(threading.Thread(target=mandar, daemon=True))
+    for hilo in hilos:
+        hilo.start()
+    limite = None if timeout is None else time.monotonic() + timeout
+    leidos: list[bytes] = []
+    while True:
+        try:
+            renglon = renglones.get(timeout=None if limite is None else max(0.0, limite - time.monotonic()))
+        except queue.Empty:
+            raise subprocess.TimeoutExpired(proceso.args, timeout) from None
+        if renglon is None:
+            break
+        leidos.append(renglon)
+        texto = texto_del_asistente(renglon.decode("utf-8", errors="replace"))
+        if texto is not None:
+            # Ya está la respuesta: el proceso termina solo, en segundo plano.
+            threading.Thread(target=_despedir, args=(proceso,), daemon=True).start()
+            listo = json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": texto})
+            return listo.encode("utf-8"), b"", 0
+    try:
+        proceso.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        _terminar(proceso)
+    hilos[1].join(timeout=2)
+    return b"".join(leidos), b"".join(errores), proceso.returncode
+
+
+def _despedir(proceso: subprocess.Popen) -> None:
+    """Deja que un claude que ya contestó cierre solo; si no cierra, lo termina."""
+    try:
+        proceso.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        _terminar(proceso)
 
 
 def _terminar(proceso: subprocess.Popen) -> None:

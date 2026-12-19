@@ -31,6 +31,17 @@ from gauchada import contrasenas  # T14
 log = logging.getLogger(__name__)
 
 
+# Teclas de sonido del teclado: (tecla virtual de Windows, cuántas veces). Cada toque de volumen es un 2 %.
+SONIDO: dict[str, tuple[int, int]] = {
+    "subir": (0xAF, 5),
+    "bajar": (0xAE, 5),
+    "silenciar": (0xAD, 1),
+    "pausa": (0xB3, 1),
+    "siguiente": (0xB0, 1),
+    "anterior": (0xB1, 1),
+}
+
+
 def _corto(nombre: str, largo: int = 40) -> str:
     nombre = " ".join(nombre.split())
     return nombre if len(nombre) <= largo else nombre[: largo - 1] + "…"
@@ -57,7 +68,7 @@ class Ejecutada:
 
     @property
     def salio_bien(self) -> bool:
-        return self.resultado in ("abierto", "traido", "buscado", "clic", "escrito", "desplazado", "atajo")  # T13
+        return self.resultado in ("abierto", "traido", "buscado", "clic", "escrito", "desplazado", "atajo", "sonido")  # T13
 
 
 @dataclass
@@ -123,6 +134,7 @@ class Ejecutor:
             "bajar": self.desplazar,  # T13
             "subir": self.desplazar,  # T13
             "atajo": self.atajo,  # T13
+            "sonido": self.sonido,
         }
 
     def _anotar(self, hecha: Ejecutada) -> Ejecutada:
@@ -368,6 +380,26 @@ class Ejecutor:
         """T13: un atajo de la lista cerrada (copiar, pegar, deshacer, cerrar pestaña)."""
         hecho = self.escritor.atajo(accion.objetivo, self.puede_seguir)
         return Ejecutada(accion, hecho.resultado, hecho.detalle, marca=hecho.marca), hecho.texto
+
+    def sonido(self, accion: Accion) -> tuple[Ejecutada, str | None]:
+        """Volumen y teclas de música del teclado (subir, bajar, silenciar, pausa, siguiente, anterior).
+
+        Es una lista cerrada de teclas que no escriben, no envían ni tocan ninguna ventana: por
+        eso andan aunque el clic esté apagado. Igual respetan el freno.
+        """
+        teclas = SONIDO.get(accion.objetivo.strip().lower())
+        if teclas is None:
+            return Ejecutada(accion, "rechazado", _corto(accion.objetivo, 20)), textos.SONIDO_NO
+        vk, veces = teclas
+        try:
+            for _ in range(veces):
+                if not self.puede_seguir():
+                    return Ejecutada(accion, "frenado"), textos.FRENADO
+                with self.escritor._propio(frozenset({vk})):
+                    self.escritor.sistema.teclas((vk,))
+        except Exception as e:  # noqa: BLE001
+            return Ejecutada(accion, "fallo", type(e).__name__), textos.SONIDO_NO_PUDE
+        return Ejecutada(accion, "sonido", accion.objetivo.strip().lower()), None
 
     # --- T15: confirmación ---
 

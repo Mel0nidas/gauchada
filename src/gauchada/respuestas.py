@@ -40,6 +40,7 @@ _CONFIRMAR = re.compile(r'^confirmar\s+"(.*)"$')
 _ESCRIBIR = re.compile(r'^escribir\s+#\s*(\d+)\s+"(.*)"$')
 _DESPLAZAR = re.compile(r"^(bajar|subir)$")
 _ATAJO = re.compile(r'^atajo\s+"(.*)"$')
+_SONIDO = re.compile(r'^sonido\s+"?(subir|bajar|silenciar|pausa|siguiente|anterior)"?$')
 
 
 def _numero(texto: str) -> float:
@@ -136,6 +137,11 @@ def interpretar(texto: str) -> Respuesta:
         elif m := _DESPLAZAR.match(linea):  # T13: uno por respuesta
             if not any(a.tipo in ("bajar", "subir") for a in respuesta.acciones):
                 respuesta.acciones.append(Accion(m.group(1), ""))
+            else:
+                respuesta.descartadas.append(linea)
+        elif m := _SONIDO.match(linea):  # uno por respuesta
+            if not any(a.tipo == "sonido" for a in respuesta.acciones):
+                respuesta.acciones.append(Accion("sonido", m.group(1)))
             else:
                 respuesta.descartadas.append(linea)
         elif m := _ATAJO.match(linea):  # T13: uno por respuesta; si no está en la lista, lo rechaza el ejecutor

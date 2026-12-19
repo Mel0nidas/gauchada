@@ -46,6 +46,7 @@ def paso():
         print("== se acabó el tiempo"); app.quit(); return
     if not a.activacion.activa:
         a._tocar_boton()
+        estado["hablando"] = time.monotonic()  # la persona tarda un par de segundos en decir el pedido
         return
     if a.confirmaciones.pendiente is not None:
         print("== PREGUNTA SÍ/NO:", a.panel.mensaje.text().replace("\n", " | ")); app.quit(); return
@@ -58,6 +59,8 @@ def paso():
         estado["desde"] = None
     if not pendientes:
         app.quit(); return
+    if time.monotonic() - estado.get("hablando", 0) < 2.5:
+        return
     pedido = pendientes.pop(0)
     print("== PEDIDO:", pedido)
     estado["desde"] = estado["quieto"] = time.monotonic()

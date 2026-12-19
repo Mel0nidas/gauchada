@@ -158,6 +158,7 @@ TAREA_HACIENDO = {
     "bajar": "Bajando…",
     "subir": "Subiendo…",
     "atajo": "Usando el teclado…",
+    "sonido": "Tocando el sonido…",
 }
 TAREA_NO_INSISTO = "Probé lo mismo dos veces y no pasó nada. Paré para no insistir. Fijate cómo quedó."
 TAREA_OTRA_VENTANA = "Apareció otra ventana adelante. Paré para no tocar algo que no es."
@@ -188,3 +189,18 @@ NO_TOCO_CONSOLA = "Esa ventana sirve para darle órdenes a la computadora: ahí 
 
 # Atajo: "abrime X" sin pasar por el modelo.
 ATAJO_ABRI = "Listo, te abrí {nombre}."
+
+# Sonido y atajos sin modelo
+SONIDO_NO = "Eso del sonido no lo sé hacer."
+SONIDO_NO_PUDE = "No pude tocar el sonido."
+ATAJO_SONIDO = {
+    "subir": "Listo, subí el volumen.",
+    "bajar": "Listo, bajé el volumen.",
+    "silenciar": "Listo, toqué el botón de silencio.",
+    "pausa": "Listo, toqué pausa.",
+    "siguiente": "Listo, pasé al siguiente.",
+    "anterior": "Listo, volví al anterior.",
+}
+ATAJO_BUSCAR = "Listo, te lo busqué en internet."
+DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")

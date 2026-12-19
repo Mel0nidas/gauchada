@@ -75,6 +75,7 @@ _QUE_PASO = {
     "escrito": "se escribió",
     "desplazado": "se movió la pantalla",
     "atajo": "se apretaron las teclas",
+    "sonido": "se apretó la tecla de sonido",
     "cambio": "la pantalla cambió justo antes y no se hizo",
 }
 _DE_ABRIR = frozenset({"abrir", "buscar"})
@@ -154,7 +155,7 @@ class PasoHecho:
 def describir(accion: Accion, elementos: list | None = None) -> str:
     """La acción en pocas palabras para el modelo: tipo y sobre qué. Nunca el texto de `escribir`."""
     objetivo = accion.objetivo or ""
-    if accion.tipo in _DE_ABRIR or accion.tipo == "atajo":
+    if accion.tipo in _DE_ABRIR or accion.tipo in ("atajo", "sonido"):
         return f'{accion.tipo} "{_limpio(objetivo)}"'
     if objetivo.startswith("#"):
         elemento = _elemento(objetivo, elementos)

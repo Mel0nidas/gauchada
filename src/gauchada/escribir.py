@@ -56,6 +56,7 @@ log = logging.getLogger(__name__)
 LARGO_MAXIMO = 500  # caracteres que se escriben como mucho de una vez
 TRAMO = 4  # caracteres por tramo: entre tramo y tramo se consulta el freno y se mira el foco
 PAUSA_LETRA = 0.03  # segundos entre letra y letra: se ve escribir, no aparece todo de golpe
+PAUSA_LETRA_RAPIDA = 0.006  # fuera del modo para personas mayores
 ESPERA_FOCO = 0.25  # segundos que se espera después de tocar el campo, antes de mirar el foco
 TOQUES_DE_RUEDA = 4  # "un poco": cada toque de la ruedita son unas 3 líneas
 PAUSA_RUEDA = 0.12
@@ -115,6 +116,12 @@ VK_CONTROL = 0x11
 VK_END = 0x23
 VK_PACKET = 0xE7  # así anota Windows las letras que se mandan como Unicode
 _LADOS_DE_CTRL = (0xA2, 0xA3)  # Windows también marca el Ctrl izquierdo o derecho
+
+
+def _con_calma() -> bool:
+    from gauchada.clic import _con_calma as con_calma
+
+    return con_calma()
 
 
 @dataclass(frozen=True)
@@ -339,7 +346,7 @@ class Escritor:
             if rechazo is not None:
                 return self._no_escribe(rechazo, None, escritas, len(limpio))
             with self._propio(frozenset({VK_PACKET})):
-                self.sistema.escribir(tramo, PAUSA_LETRA)
+                self.sistema.escribir(tramo, PAUSA_LETRA if _con_calma() else PAUSA_LETRA_RAPIDA)
             escritas += len(tramo)
         return Hecho("escrito", None, detalle=f"{escritas} caracteres")
 
