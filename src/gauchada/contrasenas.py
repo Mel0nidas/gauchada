@@ -311,7 +311,7 @@ def leer_zonas(tiempo_limite: float = TIEMPO_LIMITE) -> Lectura:
     if sys.platform != "win32":
         return Lectura((), completa=False)
     encontradas: list[Zona] = []
-    estado = {"completa": False, "navegador": False}
+    estado = {"completa": False, "navegador": False, "abandonada": threading.Event()}
     terminado = threading.Event()
 
     def trabajar() -> None:
@@ -333,6 +333,7 @@ def leer_zonas(tiempo_limite: float = TIEMPO_LIMITE) -> Lectura:
     threading.Thread(target=trabajar, name="gauchada-contrasenas", daemon=True).start()
     if not terminado.wait(tiempo_limite):
         log.warning("La lectura de campos de contraseña pasó de %.1f s", tiempo_limite)
+        estado["abandonada"].set()  # ya nadie espera esta lectura: que no siga cargando a los programas
         return Lectura(tuple(encontradas), completa=False, navegador=True)  # ante la duda, se espera
     return Lectura(tuple(encontradas), completa=estado["completa"], navegador=estado["navegador"])
 
@@ -375,7 +376,11 @@ def _leer(encontradas: list[Zona], estado: dict) -> bool:
     for hwnd in ventanas_visibles(propio, ancho, alto):
         if not estado.get("navegador") and _tiene_chromium(hwnd):
             estado["navegador"] = True
+        abandonada = estado.get("abandonada")
         try:
+            # La lectura que ya nadie espera no sigue con más ventanas: solo cargaría a los programas.
+            if abandonada is not None and abandonada.is_set():
+                return False
             encontrados = uia.ElementFromHandle(hwnd).FindAllBuildCache(U.TreeScope_Subtree, condicion, pedido)
         except Exception:
             log.warning("Una ventana no dejó leer sus campos de contraseña", exc_info=True)

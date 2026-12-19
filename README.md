@@ -72,7 +72,7 @@ Para sacarlo, lo mismo con `--quitar-inicio`.
 
 - Solo Windows. Probado con Windows en inglés.
 - Con más de una pantalla trabaja en una sola a la vez (la que se elige al abrirlo). Lo que está en las otras no lo ve, pero puede traer sus ventanas.
-- Si WhatsApp de escritorio está a la vista, mirar la pantalla tarda unos segundos más: Windows demora en dejar leer esa ventana.
+- Con WhatsApp de escritorio adelante, mirar la pantalla tarda varios segundos: Windows demora en dejar leer esa ventana.
 - Un pedido que pasa por Claude tarda entre 1 y 3 segundos; los atajos (abrir, sonido, la hora) son inmediatos.
 - Gasta del cupo de tu plan de Claude.
 

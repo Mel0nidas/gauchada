@@ -297,3 +297,71 @@ def test_una_orden_corta_termina_rapido():
     audio = np.concatenate([silencio(0.5), voz_sintetica(1.2), silencio(3.0)])
     frase, cuando = pasar(FinDeFrase(), audio)
     assert frase is not None and cuando < 0.5 + 1.2 + 1.4
+
+
+def test_espera_de_continuacion():
+    from gauchada.voz import espera_de_continuacion
+
+    assert espera_de_continuacion("Necesito que me abras WhatsApp.") == 0
+    assert espera_de_continuacion("¿No vas a escribir?") == 0
+    assert espera_de_continuacion("Quiero que") >= 2.5
+    assert espera_de_continuacion("Quiero que te metas y escribas eh.") >= 2.5
+    assert 0 < espera_de_continuacion("Su mensaje") < 2.5
+    assert espera_de_continuacion("") == 0
+
+
+def test_junta_la_oracion_que_quedo_a_medias():
+    """ "Quiero que" (pausa) "le escribas a Juan." llega como un solo pedido."""
+    avisos = []
+    listo = threading.Event()
+
+    def avisar(evento, texto):
+        avisos.append((evento, texto))
+        if evento in (Evento.ENTENDI, Evento.NO_ENTENDI):
+            listo.set()
+
+    entregar = []
+
+    class Mic:
+        def cerrar(self):
+            pass
+
+    def abrir_mic(entrega):
+        entregar.append(entrega)
+        return Mic()
+
+    oido = Oido(avisar, cargar_transcriptor=lambda: TranscriptorDeMentira("Quiero que", "le escribas a Juan."), abrir_microfono=abrir_mic)
+    oido.cargar(en_hilo=False)
+    assert oido.abrir()
+    audio = np.concatenate([silencio(0.5), voz_sintetica(1.0), silencio(1.6), voz_sintetica(1.5), silencio(2.5)])
+    for i in range(0, len(audio), 1600):
+        entregar[0](audio[i : i + 1600])
+    assert listo.wait(5)
+    assert (Evento.ENTENDI, "Quiero que le escribas a Juan.") in avisos
+
+
+def test_un_ruido_de_fondo_no_deja_el_microfono_abierto():
+    """Después de "abrime el", ruidos que no son palabras no alargan la espera sin fin."""
+    listo = threading.Event()
+    avisos = []
+    entregar = []
+    cerrado = []
+
+    class Mic:
+        def cerrar(self):
+            cerrado.append(True)
+
+    def avisar(evento, texto):
+        avisos.append((evento, texto))
+        if evento in (Evento.ENTENDI, Evento.NO_ENTENDI):
+            listo.set()
+
+    oido = Oido(avisar, cargar_transcriptor=lambda: TranscriptorDeMentira("abrime el", "", "", "", "", ""), abrir_microfono=lambda e: entregar.append(e) or Mic())
+    oido.cargar(en_hilo=False)
+    assert oido.abrir()
+    ruido = [silencio(1.6), voz_sintetica(0.6)] * 8
+    audio = np.concatenate([silencio(0.5), voz_sintetica(1.0)] + ruido + [silencio(1.0)])
+    for i in range(0, len(audio), 1600):
+        entregar[0](audio[i : i + 1600])
+    assert listo.wait(5)
+    assert (Evento.ENTENDI, "abrime el") in avisos and cerrado

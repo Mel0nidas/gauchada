@@ -33,7 +33,7 @@ from gauchada import pantalla
 log = logging.getLogger(__name__)
 
 MAXIMO = 150  # elementos que viajan en el pedido
-TIEMPO_LIMITE = 1.5  # segundos para leer los elementos
+TIEMPO_LIMITE = 5.0  # segundos para leer los elementos (WhatsApp de escritorio tarda más de 2)
 LARGO_NOMBRE = 60  # caracteres del nombre que viajan
 
 # Tipos de control de UI Automation que interesan y cómo se nombran para Claude.

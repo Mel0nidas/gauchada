@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.3.1 · 2026-12-19
+
+No corta la oración y lee WhatsApp.
+
+- Si lo dicho quedó a medias ("Quiero que…", una frase sin cerrar), sigue escuchando y lo junta con lo que viene, en vez de mandar media oración.
+- La pausa que da por terminada una orden corta pasa de 1,1 a 1,3 segundos.
+- Los botones de la ventana de adelante se esperan hasta 5 segundos (antes 1,5). Con WhatsApp de escritorio nunca llegaban, y sin ellos el asistente no toca ni escribe.
+- Las lecturas de campos de contraseña que ya nadie espera dejan de trabajar, para no frenar más a los programas lentos.
+
 ## 0.3.0 · 2026-12-19
 
 Varias pantallas y mejor oído.

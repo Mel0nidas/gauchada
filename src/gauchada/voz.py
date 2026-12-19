@@ -58,7 +58,7 @@ class FinDeFrase:
     def __init__(
         self,
         tasa: int = TASA,
-        silencio_fin: float = 1.1,  # pausa que marca el fin de una frase corta (una orden)
+        silencio_fin: float = 1.3,  # pausa que marca el fin de una frase corta (una orden)
         silencio_fin_largo: float = 1.9,  # en una frase larga la persona para a pensar: se espera más
         frase_larga: float = 2.8,  # segundos hablando desde los que la frase cuenta como larga
         voz_minima: float = 0.3,  # menos voz que esto es un ruido suelto, no una frase
@@ -470,19 +470,55 @@ class Oido:
             return vuelta == self._vuelta
 
     def _escuchar(self, vuelta: int, cola: queue.Queue) -> None:
+        """Escucha hasta tener el pedido entero. Si lo dicho quedó a medias ("Quiero que…"),
+        sigue escuchando y lo junta con lo que venga, en vez de mandar media oración."""
         detector = self._nuevo_detector()
         ultimo_aviso = 0.0
+        partes: list[str] = []
+        callado = 0  # muestras desde la última parte entendida sin que se entienda otra
+        intentos = 0  # frases pasadas a texto, con o sin palabras
+        aguante = 0.0  # segundos que se espera la continuación
         while True:
-            pedazo = cola.get()
+            try:
+                pedazo = cola.get(timeout=1.0 if partes else None)
+            except queue.Empty:
+                break  # el micrófono dejó de mandar: se usa lo que hay
             if pedazo is None or not self._vigente(vuelta):
                 return
             frase = detector.agregar(pedazo)
             if detector.hay_voz and time.monotonic() - ultimo_aviso > 1.0:
                 ultimo_aviso = time.monotonic()
                 self._avisar(Evento.HABLANDO, "")
-            if frase is not None:
+            if frase is None:
+                if not partes:
+                    continue
+                callado += len(pedazo)
+                # Mientras habla se lo deja terminar, pero con un tope: un ruido de fondo
+                # (una tele, un ventilador) no puede dejar el micrófono abierto.
+                if callado >= (aguante + (TOPE_HABLANDO if detector.en_frase else 0.0)) * TASA:
+                    break
+                continue
+            inicio = time.perf_counter()
+            try:
+                texto = self._transcriptor.transcribir(frase).strip() if self._transcriptor else ""
+            except Exception:
+                log.exception("Falló la voz a texto")
+                texto = ""
+            log.info("Voz a texto: %.1f s de audio en %.2f s", len(frase) / TASA, time.perf_counter() - inicio)
+            if not self._vigente(vuelta):
+                return  # se apagó mientras se pasaba a texto
+            intentos += 1
+            if not _tiene_palabras(texto):
+                if not partes or intentos >= MAXIMO_DE_PARTES:
+                    break
+                continue  # un ruido en la espera: no la alarga
+            partes.append(texto)
+            aguante = espera_de_continuacion(" ".join(partes)) if intentos < MAXIMO_DE_PARTES else 0.0
+            if aguante <= 0:
                 break
-        # Terminó la frase: se cierra el micrófono antes de pasar a texto.
+            callado = 0
+            log.info("La frase quedó a medias: se sigue escuchando hasta %.1f s", aguante)
+        # Terminó el pedido: se cierra el micrófono.
         with self._candado:
             if vuelta != self._vuelta:
                 return
@@ -490,19 +526,37 @@ class Oido:
             self._cola = None
         if microfono is not None:
             microfono.cerrar()
-        inicio = time.perf_counter()
-        try:
-            texto = self._transcriptor.transcribir(frase).strip() if self._transcriptor else ""
-        except Exception:
-            log.exception("Falló la voz a texto")
-            texto = ""
-        log.info("Voz a texto: %.1f s de audio en %.2f s", len(frase) / TASA, time.perf_counter() - inicio)
-        if not self._vigente(vuelta):
-            return  # se apagó mientras se pasaba a texto
+        texto = " ".join(partes)
         if _tiene_palabras(texto):
             self._avisar(Evento.ENTENDI, texto)
         else:
             self._avisar(Evento.NO_ENTENDI, "")
+
+
+MAXIMO_DE_PARTES = 4
+TOPE_HABLANDO = 12.0  # segundos de más que se le da a quien retomó la frase
+# Palabras con las que una oración no termina: si lo dicho acaba así, falta el resto.
+_COLGADAS = frozenset(
+    "que y e o u ni de del a al para por con sin en el la los las un una unos unas mi tu su lo le me te se "
+    "pero porque si cuando como donde eh este esta ese esa em mm entonces o sea quiero necesito".split()
+)
+
+
+def espera_de_continuacion(texto: str) -> float:
+    """Segundos que conviene seguir escuchando después de esto. 0 = la oración está entera.
+
+    El reconocedor pone punto cuando la oración cierra. Si termina en una palabra que pide más
+    ("quiero que", "y", "eh") casi seguro falta; si solo falta el punto, puede faltar.
+    """
+    limpio = texto.strip()
+    if not limpio:
+        return 0.0
+    palabras = "".join(c if c.isalnum() else " " for c in limpio.lower()).split()
+    if palabras and palabras[-1] in _COLGADAS:
+        return 3.0
+    if limpio[-1] not in ".?!":
+        return 1.2
+    return 0.0
 
 
 def _tiene_palabras(texto: str) -> bool:
