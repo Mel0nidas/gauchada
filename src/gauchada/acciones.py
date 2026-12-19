@@ -93,11 +93,11 @@ class Ejecutor:
         puede_seguir: Callable[[], bool] = lambda: True,
         abrir_busqueda: Callable[[str], None] = abrir_direccion,  # T10
         clicador: Clicador | None = None,  # T12
-        leer_ventana: Callable[[], confirmacion.Ventana | None] = confirmacion.leer_ventana_de_adelante,  # T15
+        leer_ventana: Callable[[], confirmacion.Ventana | None] | None = None,  # T15: None = la de verdad
         guardia_de_plata: plata.Guardia | None = None,  # T16
         escritor: Escritor | None = None,  # T13
     ) -> None:
-        self.leer_ventana = leer_ventana  # T15: qué programa está adelante
+        self.leer_ventana = leer_ventana or confirmacion.leer_ventana_de_adelante  # T15: qué programa está adelante
         # H10: las palabras de la persona en el pedido en curso (lo pone `pedido.atender_pedido`).
         # Un texto con pinta de clave que no está acá no se escribe.
         self.palabras_de_la_persona = ""

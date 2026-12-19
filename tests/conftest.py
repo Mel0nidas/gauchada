@@ -36,3 +36,14 @@ def sin_contrasenas_de_verdad(monkeypatch):
     monkeypatch.setattr(contrasenas, "leer_zonas", lambda tiempo_limite=1.0: contrasenas.Lectura(()))
     yield
     contrasenas.olvidar()
+
+
+@pytest.fixture(autouse=True)
+def ventana_de_adelante_comun(monkeypatch):
+    """Ningún test depende del programa que la persona tenga adelante de verdad (con un
+    navegador adelante, los clics por coordenadas piden confirmación). Por defecto, un Bloc de notas."""
+    from gauchada import confirmacion
+
+    monkeypatch.setattr(
+        confirmacion, "leer_ventana_de_adelante", lambda: confirmacion.Ventana("notepad.exe", "Sin título - Bloc de notas")
+    )
