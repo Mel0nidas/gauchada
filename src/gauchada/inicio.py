@@ -36,6 +36,9 @@ def ruta_acceso(appdata: str | os.PathLike | None = None) -> Path:
 def python_sin_consola(ejecutable: str | os.PathLike | None = None) -> Path:
     """El pythonw.exe al lado del python que corre ahora, para que no se abra una consola."""
     actual = Path(ejecutable if ejecutable is not None else sys.executable)
+    if ejecutable is None and getattr(sys, "frozen", False):
+        ventana = actual.with_name("Gauchada.exe")  # el descargable: el de ventana, no el de consola
+        return ventana if ventana.exists() else actual
     sin_consola = actual.with_name("pythonw.exe")
     return sin_consola if sin_consola.exists() else actual
 
@@ -56,7 +59,8 @@ def armar_acceso(
     return AccesoDirecto(
         destino=ruta_acceso(appdata),
         programa=python_sin_consola(ejecutable),
-        argumentos="-m gauchada",
+        # Instalado como programa (Gauchada.exe) no hace falta "-m gauchada".
+        argumentos="" if ejecutable is None and getattr(sys, "frozen", False) else "-m gauchada",
         carpeta_de_trabajo=Path(carpeta_de_trabajo if carpeta_de_trabajo is not None else Path.home()),
     )
 

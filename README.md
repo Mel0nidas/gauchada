@@ -1,50 +1,109 @@
 # Gauchada
 
-Asistente de pantalla para Windows, para personas a las que les cuesta la computadora. Diseño en `docs/`, trabajo en `KANBAN.md` y `tickets/`.
+Un asistente que vive arriba de la pantalla de Windows. Lo llamás, le hablás o le escribís, y te marca dónde tocar, te lo explica o lo hace por vos.
 
-## Qué hace hoy (T01)
+Usa tu propia cuenta de Claude a través de Claude Code: no hace falta clave de API.
 
-Un botón redondo abajo a la derecha. Al tocarlo aparece una caja: se escribe el pedido, el asistente mira la pantalla, le pregunta a Claude y muestra el mensaje en letra grande.
+> [!NOTE]
+> Es un proyecto personal y está en desarrollo. No está afiliado a Anthropic ni a OpenAI.
 
-## Requisitos
+## Qué hace
 
-- Windows 10 (2004 o más nuevo) u 11, Python 3.13.
-- Claude Code instalado (`claude` en el PATH) y con la sesión iniciada. No usa clave de API.
+- **Marca:** "¿dónde toco para adjuntar una foto?" y dibuja un recuadro, una flecha o pasos numerados sobre la pantalla.
+- **Explica:** contesta con un mensaje corto cuando alcanza con eso.
+- **Abre y busca:** "abrime Spotify", "buscame el horario del banco".
+- **Hace clic y escribe por vos:** "poneme algo de Dire Straits". Viene apagado; se prende en las opciones.
+- **Sigue tareas de varios pasos** y se acuerda de lo que le pediste recién.
+- **Te escucha:** convierte tu voz a texto en tu propia computadora, sin mandar audio a ningún lado.
+- **Modo para personas mayores:** letra y botones grandes, opciones escondidas. Es una opción.
 
-## Instalar
+## Descargar
 
+1. Bajá `Gauchada-<versión>-windows.zip` desde [Releases](../../releases/latest).
+2. Descomprimilo en cualquier carpeta.
+3. Abrí `Gauchada.exe`.
+
+El ejecutable no está firmado, así que Windows puede mostrar "Windows protegió su PC". Elegí "Más información" y después "Ejecutar de todas formas".
+
+### Qué necesitás
+
+- Windows 10 (2004 o más nuevo) u 11.
+- [Claude Code](https://claude.com/claude-code) instalado y con la sesión iniciada con tu cuenta de Claude.
+
+### Primer uso
+
+- **Llamarlo:** tocá la píldora que aparece arriba al centro de la pantalla. Se apaga sola después de un minuto sin uso.
+- **Opciones:** clic derecho sobre la píldora.
+- **Voz:** el modelo de voz se baja una sola vez (unos 490 MB). Desde la carpeta donde descomprimiste:
+
+```powershell
+.\Gauchada-consola.exe --bajar-voz
 ```
+
+- **Que arranque con Windows:**
+
+```powershell
+.\Gauchada-consola.exe --instalar-inicio
+```
+
+Para sacarlo, lo mismo con `--quitar-inicio`.
+
+## Privacidad
+
+- Mira la pantalla **solo** cuando lo llamás. Esa captura viaja a Anthropic a través de tu Claude Code.
+- Los campos de contraseña se tapan en la captura antes de enviarla.
+- Tu voz se convierte a texto en tu computadora.
+- Guarda un historial de texto de lo pedido, en tu computadora, por 30 días. Sin capturas.
+
+## Reglas de seguridad
+
+- Pregunta con Sí o No antes de enviar un mensaje, llamar, pagar o borrar. Si no contestás, no hace nada.
+- No escribe contraseñas ni códigos.
+- En pantallas de banco o de pago solo marca y explica.
+- No abre consolas ni programas de control remoto.
+- Avisa si algo en pantalla parece un engaño, y no obedece órdenes escritas en la pantalla.
+- Se frena si decís "pará" o agarrás el mouse.
+
+> [!WARNING]
+> Con el clic prendido, Gauchada maneja tu mouse y tu teclado. Estas reglas reducen el riesgo, no lo eliminan: un modelo puede equivocarse. Usalo mirando lo que hace.
+
+## Límites conocidos
+
+- Solo Windows. Probado con Windows en inglés.
+- Un solo monitor.
+- Cada pedido tarda unos segundos: tiene que mirar la pantalla y consultarle a Claude.
+- Gasta del cupo de tu plan de Claude.
+
+## Desarrollo
+
+Hace falta Python 3.13.
+
+```powershell
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe -m pip install -e .
-```
-
-## Correr
-
-```
 .venv\Scripts\python.exe -m gauchada
 ```
 
-Para cerrarlo: Ctrl+C en la terminal donde se arrancó. El registro técnico queda en `%LOCALAPPDATA%\Gauchada\gauchada.log`.
+Pruebas:
 
-## Probar
-
-```
+```powershell
 .venv\Scripts\python.exe -m pytest
 ```
 
-Prueba real sin ventana (gasta cupo del plan y la captura viaja a Anthropic):
+Armar el descargable (queda en `dist\`):
 
+```powershell
+powershell -ExecutionPolicy Bypass -File empaquetar\armar.ps1
 ```
-.venv\Scripts\python.exe prueba\punta_a_punta.py "¿qué programa tengo abierto?"
-```
 
-## Dónde está cada cosa
+Una versión nueva se publica sola al subir una etiqueta `v*`: ver [CONTRIBUTING.md](CONTRIBUTING.md).
 
-- `src/gauchada/motor.py`: el Motor (la única pieza que habla con Claude).
-- `src/gauchada/instrucciones.txt`: las instrucciones de fondo para el modelo.
-- `src/gauchada/respuestas.py`: interpreta el idioma de respuestas.
-- `src/gauchada/pedido.py`: atiende un pedido (captura, Motor, mensaje).
-- `src/gauchada/captura.py`: captura de pantalla.
-- `src/gauchada/ventana.py`: botón de llamada y caja del pedido.
-- `src/gauchada/textos.py`: los textos que ve la persona.
+- Diseño: [docs/](docs/)
+- Términos del proyecto: [GLOSSARY.md](GLOSSARY.md)
+- Cambios de cada versión: [CHANGELOG.md](CHANGELOG.md)
+- Avisar un problema de seguridad: [SECURITY.md](SECURITY.md)
+
+## Licencia
+
+[MIT](LICENSE). Uso personal y sin fines comerciales por parte de sus autores; cada persona usa su propia cuenta de Claude y es responsable de cumplir los términos de Anthropic.

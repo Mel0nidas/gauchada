@@ -5,3 +5,4 @@ numpy>=2
 sounddevice>=0.5
 sherpa-onnx>=1.12
 pytest>=8
+pyinstaller>=6.10
