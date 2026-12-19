@@ -51,9 +51,9 @@ MAXIMO_DE_VUELTAS = 8  # miradas a la pantalla (llamadas al modelo) por tarea; v
 MAXIMO_DE_CAMBIOS_SEGUIDOS = 1  # la pantalla cambió justo antes del clic: se mira de nuevo una vez
 
 # Esperar a que la pantalla se quiete entre la acción y la mirada siguiente.
-TIEMPO_QUIETA = 0.6  # segundos quieta, después de un clic, escribir, etc.
-TIEMPO_QUIETA_ABRIR = 1.2  # después de abrir: las pantallas de carga cambian a saltos
-ESPERA_SIN_CAMBIO = 3.0  # si la acción no cambió nada, se mira igual a los 3 s
+TIEMPO_QUIETA = 0.35  # segundos quieta, después de un clic, escribir, etc.
+TIEMPO_QUIETA_ABRIR = 0.8  # después de abrir: las pantallas de carga cambian a saltos
+ESPERA_SIN_CAMBIO = 1.2  # si la acción no cambió nada, se mira igual al rato
 ESPERA_SIN_CAMBIO_ABRIR = 20.0  # abrir en frío tarda (la Calculadora tardó más de 10 s)
 ESPERA_TOPE = 20.0  # la pantalla no para de moverse (un video): se mira igual
 
@@ -407,7 +407,7 @@ def decidir(resultado, tarea: Tarea, informe: Informe | None) -> Seguir:
         if all(e.resultado == "cambio" for e in malas) and tarea.cambios_seguidos < MAXIMO_DE_CAMBIOS_SEGUIDOS:
             return Seguir.TOPE if tarea.vueltas >= tarea.maximo else Seguir.SI
         return Seguir.CAMBIO if any(e.resultado == "cambio" for e in malas) else Seguir.NO_SALIO
-    if tarea.listo:
+    if tarea.listo or getattr(resultado, "terminado", False):
         return Seguir.LISTO
     if tarea.vueltas >= tarea.maximo:
         return Seguir.TOPE

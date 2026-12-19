@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable
 
 from gauchada import diagnostico, enganos, plata, textos  # T16: plata
+from gauchada import memoria
 from gauchada import contrasenas  # T14
 from gauchada.elementos import Elemento, LeerElementos, agregar_elementos, resolver
 from gauchada.acciones import Accion, Ejecutor
@@ -54,6 +55,8 @@ class Resultado:
     mirar_de_nuevo: bool = False
     # T15: una acción espera el Sí de la persona (`texto` es la pregunta). No se hizo.
     confirmacion: object | None = None  # confirmacion.Pendiente
+    # Un atajo ya hizo todo lo pedido: la tarea no mira la pantalla de nuevo.
+    terminado: bool = False
 
 
 def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
@@ -72,6 +75,7 @@ def atender_pedido(
     ejecutor: Ejecutor | None = None,
     contacto: Callable[[], enganos.Contacto] = enganos.contacto_guardado,
     guardia_de_plata: plata.Guardia | None = None,  # T16
+    atajo: Callable[[str], Accion | None] | None = None,
 ) -> Resultado:
     """Devuelve siempre un resultado para mostrarle a la persona; nunca levanta.
 
@@ -85,6 +89,12 @@ def atender_pedido(
     if contrasenas.trae_secreto(pedido):  # T14: con una clave dictada no se mira ni se manda nada
         log.warning("El pedido traía una clave: no se manda")
         return Resultado(textos.NO_CON_CLAVES)
+    directa = atajo(memoria.sin_bloque(pedido)) if atajo is not None and ejecutor is not None else None
+    if directa is not None:  # "abrime X": al instante, sin mirar la pantalla ni llamar al modelo
+        log.info("Atajo: %s sin pasar por el modelo", directa.tipo)
+        resultado = Resultado(textos.ATAJO_ABRI.format(nombre=directa.objetivo), terminado=True)
+        hacer_acciones([directa], ejecutor, resultado, palabras=pedido)
+        return resultado
     carpeta = Path(tempfile.mkdtemp(prefix="gauchada-captura-"))
     try:
         try:
@@ -178,11 +188,11 @@ def palabras_de_la_persona(pedido: str) -> str:
     lineas, dentro = [], False
     for linea in (pedido or "").splitlines():
         limpia = linea.strip()
-        if limpia.startswith(_TAREA_DESDE):
+        if limpia.startswith((_TAREA_DESDE, memoria.APERTURA)):
             dentro = True
         if not dentro and not limpia.startswith(_PREGUNTASTE):
             lineas.append(linea)
-        if limpia.startswith(_TAREA_HASTA):
+        if limpia.startswith((_TAREA_HASTA, memoria.CIERRE)):
             dentro = False
     return "\n".join(lineas)
 

@@ -32,6 +32,8 @@ class Configuracion:
     sitios_de_plata: str = ""
     # Opción: letra y botones grandes, pensado para personas mayores (ver estilo.py).
     modo_mayores: bool = False
+    # Opción: que el asistente haga clic y escriba (apagado: solo marca, abre y busca).
+    puede_actuar: bool = False
 
     def recortada(self) -> "Configuracion":
         """Copia con cada campo limpio y dentro de su largo máximo."""
@@ -42,6 +44,7 @@ class Configuracion:
             aviso_historial_visto=self.aviso_historial_visto is True,
             sitios_de_plata=self.sitios_de_plata.strip()[:LARGO_MAXIMO_SITIOS],  # T16
             modo_mayores=self.modo_mayores is True,
+            puede_actuar=self.puede_actuar is True,
         )
 
 
@@ -72,6 +75,7 @@ def cargar(ruta: Path | None = None) -> Configuracion:
         valores[campo] = valor if isinstance(valor, str) else ""
     valores["aviso_historial_visto"] = datos.get("aviso_historial_visto") is True
     valores["modo_mayores"] = datos.get("modo_mayores") is True
+    valores["puede_actuar"] = datos.get("puede_actuar") is True
     return Configuracion(**valores).recortada()
 
 

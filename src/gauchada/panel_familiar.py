@@ -175,6 +175,19 @@ class PanelDelFamiliar(QWidget):
         capa_aspecto.addWidget(self.modo_mayores)
         capa_aspecto.addWidget(nota_aspecto)
 
+        # Qué puede hacer: marcar, abrir y buscar siempre; clic y escritura, solo si se prende.
+        self.puede_actuar = QCheckBox("Dejar que haga clic y escriba por mí")
+        nota_actuar = QLabel(
+            "Apagado: marca dónde tocar, abre programas y busca. Prendido: además toca botones y "
+            "escribe. Antes de enviar, llamar, borrar o pagar pregunta siempre, y nunca toca contraseñas ni bancos."
+        )
+        nota_actuar.setWordWrap(True)
+        nota_actuar.setStyleSheet("color: #666;")
+        caja_actuar = QGroupBox("Qué puede hacer")
+        capa_actuar = QVBoxLayout(caja_actuar)
+        capa_actuar.addWidget(self.puede_actuar)
+        capa_actuar.addWidget(nota_actuar)
+
         # Botones de abajo
         self.aviso_guardado = QLabel()
         self.boton_guardar = QPushButton("Guardar")
@@ -193,6 +206,7 @@ class PanelDelFamiliar(QWidget):
         capa_ajustes = QVBoxLayout(ajustes)
         capa_ajustes.addWidget(caja_estado)
         capa_ajustes.addWidget(caja_aspecto)
+        capa_ajustes.addWidget(caja_actuar)
         capa_ajustes.addWidget(caja_notas, 1)
         capa_ajustes.addWidget(caja_familiar)
         capa_ajustes.addWidget(self._caja_sitios_de_plata())  # T16
@@ -219,6 +233,7 @@ class PanelDelFamiliar(QWidget):
         self.telefono.setText(datos.telefono_familiar)
         self.sitios_de_plata.setPlainText(datos.sitios_de_plata)  # T16
         self.modo_mayores.setChecked(datos.modo_mayores)
+        self.puede_actuar.setChecked(datos.puede_actuar)
         self.aviso_guardado.clear()
         self._contar()
 
@@ -236,6 +251,7 @@ class PanelDelFamiliar(QWidget):
             aviso_historial_visto=configuracion.aviso_historial_visto(self._ruta),
             sitios_de_plata=self.sitios_de_plata.toPlainText(),  # T16
             modo_mayores=self.modo_mayores.isChecked(),
+            puede_actuar=self.puede_actuar.isChecked(),
         )
         recortadas = len(pedida.notas.strip()) > LARGO_MAXIMO_NOTAS
         try:

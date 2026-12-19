@@ -40,7 +40,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gauchada import animacion, estilo, textos
+from gauchada import animacion, atajos, estilo, textos
+from gauchada.memoria import Memoria
 from gauchada.activacion import Activacion, Estado, MotorVigilado, captura_vigilada
 from gauchada.capa import Brillo, Capa
 from gauchada.captura import excluir_de_capturas, sacar_captura
@@ -627,6 +628,7 @@ class Asistente:
         self.panel.entendido.connect(self._entendio_el_aviso)
         # T08: si el modelo pregunta, la respuesta de la persona sigue el mismo hilo.
         self.conversacion = Conversacion()
+        self.memoria = Memoria()  # lo que pidió hace un momento, para el contexto
         # T07: acompañar paso a paso. Mientras hay marcas, se mira si la pantalla cambió.
         self.acompanamiento: Acompanamiento | None = None
         self.vigia: Vigia | None = None
@@ -689,6 +691,7 @@ class Asistente:
             self._apagar(self.activacion.apagar())
             return
         self.activacion.tocar_boton()
+        self._precalentar()  # claude arranca mientras la persona habla o escribe
         self._seguir_conversacion(None)  # T08: cada activación empieza sin hilo
         self.panel.mostrar_engano(False)  # T17
         self.panel.mostrar_mensaje(textos.BIENVENIDA)
@@ -703,8 +706,16 @@ class Asistente:
         if self._aviso_visto:  # el micrófono no se abre hasta que toque "Entendido"
             self.voz.empezo_activacion()
 
+    def _precalentar(self) -> None:
+        precalentar = getattr(self.motor, "precalentar", None)
+        if precalentar is not None and self.activacion.activa:
+            threading.Thread(target=precalentar, name="gauchada-precalentar", daemon=True).start()
+
     def _apagar(self, habia_pedido: bool) -> None:
         """Deja todo apagado. Si había un pedido en curso, termina el proceso de claude."""
+        enfriar = getattr(self.motor, "enfriar", None)
+        if enfriar is not None:
+            threading.Thread(target=enfriar, name="gauchada-enfriar", daemon=True).start()
         self._cancelar_confirmacion("apagar")  # T15: apagado no se hace
         self._dejar_de_acompanar()  # T07
         self.vigilancia.stop()
@@ -906,7 +917,7 @@ class Asistente:
         self._pedido_en_curso = (numero, pedido)  # T21: para anotarlo en el historial
         motor = MotorVigilado(self.motor, self.activacion, numero)
         capturar = captura_vigilada(self.activacion, numero, capturar)
-        para_el_modelo = self.conversacion.armar(pedido)  # T08: si es una respuesta, va con el hilo
+        para_el_modelo = self.memoria.agregar(self.conversacion.armar(pedido))  # T08 y el contexto reciente
         tarea = self._tarea_siguiente or tareas.Tarea(pedido)  # T18
         self._tarea_siguiente = None
         self.tarea = tarea
@@ -939,7 +950,10 @@ class Asistente:
             self._tarea_frenada = self.tarea  # T18: se frenó en el medio de la tarea
         if getattr(resultado, "confirmacion", None) is not None and self.tarea is not None:
             self._tarea_confirmando = (resultado.confirmacion.numero, self.tarea)  # T18: el Sí la sigue
+        if en_curso is not None and not self.conversacion.esperando_respuesta:
+            self.memoria.guardar(self.conversacion.pedido or en_curso[1], getattr(resultado, "acciones", None))
         self._seguir_conversacion(resultado)
+        self._precalentar()  # el próximo pedido encuentra a claude ya arrancado
         self.vigilancia.stop()
         self.freno.terminar(numero)
         self._anotar_en_historial(numero, resultado)
@@ -1100,6 +1114,11 @@ class Asistente:
             return tareas.Tarea(self.acompanamiento.pedido)
         return tareas.Tarea(original)
 
+    def _atajo(self, texto: str):
+        """ "Abrime X" con el nombre exacto de un programa: al instante, sin el modelo."""
+        programas = getattr(self.ejecutor, "programas", None)
+        return atajos.abrir_directo(texto, getattr(programas, "buscar", None))
+
     def _partes_de_tarea(self, numero: int, motor, capturar) -> tareas.Partes:
         """Lo de verdad para el bucle. La primera captura es la de siempre; las demás, nuevas."""
         primera = [capturar] if capturar is not None else []
@@ -1110,7 +1129,9 @@ class Asistente:
             return captura_vigilada(self.activacion, numero, sacar_captura)(destino)
 
         return tareas.Partes(
-            atender=lambda texto, motor_, ejecutor: atender_pedido(texto, motor_, capturar_vuelta, leer_pantalla, ejecutor),
+            atender=lambda texto, motor_, ejecutor: atender_pedido(
+                texto, motor_, capturar_vuelta, leer_pantalla, ejecutor, atajo=self._atajo
+            ),
             motor=motor,
             ejecutor=self.ejecutor,
             muestra=self.muestra,

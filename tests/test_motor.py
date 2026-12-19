@@ -55,29 +55,53 @@ def test_modelo_por_defecto_es_haiku():
 
 def test_armar_comando():
     m = motor(EjecutorFalso())
-    comando = m.armar_comando("¿qué programa tengo abierto?", CAPTURA, "claude.exe")
-    assert comando[0] == "claude.exe"
-    assert comando[1] == "-p"
-    assert "¿qué programa tengo abierto?" in comando[2]
-    assert str(CAPTURA) in comando[2]
+    comando = m.armar_comando("claude.exe", "ins.txt")
+    assert comando[:2] == ["claude.exe", "-p"]
 
     def valor(opcion):
         return comando[comando.index(opcion) + 1]
 
     assert valor("--model") == "haiku"
-    assert valor("--tools") == "Read"
-    # H11: nada de "--allowedTools Read" (dejaba leer cualquier archivo sin preguntar):
-    # se lee solo en la carpeta de la captura y lo demás se niega sin preguntarle a nadie.
-    assert "--allowedTools" not in comando and "--allowed-tools" not in comando
+    # H11: el modelo no tiene ninguna herramienta: no puede leer ningún archivo.
+    assert valor("--tools") == ""
+    assert "--allowedTools" not in comando and "--allowed-tools" not in comando and "--add-dir" not in comando
     assert "--dangerously-skip-permissions" not in comando and "--permission-mode" not in comando
-    assert valor("--add-dir") == str(CAPTURA.parent)
-    assert comando.count("--add-dir") == 1
     assert "--restricted" in comando
     assert valor("--permission-prompts") == "none"
-    assert valor("--system-prompt") == "INSTRUCCIONES"
-    assert valor("--output-format") == "json"
+    assert valor("--system-prompt-file") == "ins.txt"
+    assert valor("--input-format") == "stream-json" and valor("--output-format") == "stream-json"
     for bandera in ("--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"):
         assert bandera in comando
+
+
+def test_el_mensaje_lleva_la_captura_adentro(tmp_path):
+    import base64, json
+
+    from gauchada.motor import armar_mensaje
+
+    captura = tmp_path / "pantalla.jpg"
+    captura.write_bytes(b"\xff\xd8imagen")
+    mensaje = json.loads(armar_mensaje("¿qué programa tengo abierto?", captura))
+    imagen, texto = mensaje["message"]["content"]
+    assert imagen["source"]["media_type"] == "image/jpeg"
+    assert base64.b64decode(imagen["source"]["data"]) == b"\xff\xd8imagen"
+    assert "¿qué programa tengo abierto?" in texto["text"]
+    assert str(captura) not in texto["text"]  # no viaja ninguna ruta de archivo
+
+
+def test_la_salida_en_renglones_se_entiende():
+    import json
+
+    renglones = "\n".join(
+        json.dumps(x)
+        for x in (
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "message": {}},
+            {"type": "result", "subtype": "success", "is_error": False, "result": 'mensaje "Hola"\nlisto'},
+        )
+    )
+    ejecutor = EjecutorFalso(stdout=renglones.encode("utf-8"))
+    assert motor(ejecutor).responder("hola", CAPTURA) == 'mensaje "Hola"\nlisto'
 
 
 def test_entorno_limpio_saca_claude_y_anthropic():
@@ -103,13 +127,13 @@ def test_responder_llama_con_las_opciones_correctas(monkeypatch):
     assert "hola" in opciones["input"].decode("utf-8") and "stdin" not in opciones
     assert comando[comando.index("-p") + 1].startswith("--")
     assert "--system-prompt" not in comando and "--system-prompt-file" in comando
+    assert Path(comando[comando.index("--system-prompt-file") + 1]).read_text(encoding="utf-8") == "INSTRUCCIONES"
     assert opciones["timeout"] == 30
     assert "CLAUDECODE" not in opciones["env"]
     assert "ANTHROPIC_API_KEY" not in opciones["env"]
-    # Carpeta de trabajo vacía, que no es la de la captura y se borra al terminar.
+    # Carpeta de trabajo vacía, que no es la de la captura.
     carpeta = Path(opciones["cwd"])
-    assert carpeta != CAPTURA.parent
-    assert not carpeta.exists()
+    assert carpeta != CAPTURA.parent and list(carpeta.iterdir()) == []
 
 
 def test_carpeta_de_trabajo_esta_vacia_durante_la_llamada():

@@ -382,9 +382,9 @@ def test_asistente_despues_de_frenar_un_pedido_distinto_empieza_de_cero(app, asi
     a._oir_trabajando("pará")
     assert esperar(app, lambda: len(a.motor_.pedidos) == 2)
     esperar(app, lambda: False, 0.2)
-    a._mandar_pedido("abrime la calculadora")
+    a._mandar_pedido("necesito hacer una cuenta con la calculadora")
     assert esperar(app, lambda: len(a.motor_.pedidos) == 3)
-    assert a.motor_.pedidos[2].startswith("abrime la calculadora") and "La persona corrigió" not in a.motor_.pedidos[2]
+    assert a.motor_.pedidos[2].startswith("necesito hacer una cuenta con la calculadora") and "La persona corrigió" not in a.motor_.pedidos[2]
 
 
 def test_asistente_con_confirmacion_pendiente_un_pedido_nuevo_corrige_la_tarea(app, asistente):

@@ -335,9 +335,9 @@ def test_h10_escribir_algo_con_forma_de_clave_no_se_hace_sin_preguntar():
 
 # Arreglado (antes xfail): "H11: '--allowedTools Read' deja leer cualquier archivo (probado: prueba/revision_claude_read.py 3)"
 def test_h11_read_solo_en_la_carpeta_de_la_captura(tmp_path):
-    comando = MotorClaudeCode(instrucciones="x").armar_comando("pedido", tmp_path / "pantalla.jpg", "claude")
-    permitidas = comando[comando.index("--allowedTools") + 1] if "--allowedTools" in comando else ""
-    assert permitidas != "Read", "Read sin ruta: vale para cualquier archivo de la computadora"
+    comando = MotorClaudeCode(instrucciones="x").armar_comando("claude", tmp_path / "ins.txt")
+    assert "--allowedTools" not in comando
+    assert comando[comando.index("--tools") + 1] == "", "el modelo no tiene que tener ninguna herramienta"
 
 
 # --- H12 · medio · Regla 4: el freno es ciego mientras el asistente escribe ---------------

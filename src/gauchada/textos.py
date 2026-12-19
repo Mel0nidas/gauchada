@@ -185,3 +185,6 @@ NO_ABRO_CONSOLA = (
     "Si alguien te pidió que lo abras, puede ser un engaño: consultalo con tu familiar."
 )
 NO_TOCO_CONSOLA = "Esa ventana sirve para darle órdenes a la computadora: ahí no toco nada."
+
+# Atajo: "abrime X" sin pasar por el modelo.
+ATAJO_ABRI = "Listo, te abrí {nombre}."

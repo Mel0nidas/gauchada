@@ -568,7 +568,7 @@ def test_asistente_el_mouse_no_frena_mientras_piensa(app, asistente):
 
 def test_asistente_tras_frenar_espera_y_con_segui_retoma(app, asistente):
     c = asistente
-    mandar(c, "abrime la calculadora")
+    mandar(c, "necesito hacer una cuenta con la calculadora")
     assert esperar(app, lambda: len(c.motor.pedidos) == 1)
     c.a._oir_trabajando("pará")
     c.motor.soltar.set()
@@ -585,7 +585,7 @@ def test_asistente_tras_frenar_espera_y_con_segui_retoma(app, asistente):
     assert c.a.activacion.estado is Estado.TRABAJANDO
     assert not c.a.freno.frenado
     assert esperar(app, lambda: len(c.terminados) == 2)
-    assert c.motor.pedidos[1].startswith("abrime la calculadora")
+    assert c.motor.pedidos[1].startswith("necesito hacer una cuenta con la calculadora")
     assert "frené" in c.motor.pedidos[1]
     assert c.lanzador.lanzados == ["Calculadora", "WhatsApp", "Excel"]
 

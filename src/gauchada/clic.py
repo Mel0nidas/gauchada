@@ -58,9 +58,14 @@ TOLERANCIA = 4  # píxeles que puede correrse un elemento entre la captura y el 
 
 
 def clic_activado(entorno: dict | None = None) -> bool:
-    """Solo con GAUCHADA_CLIC=1 se hacen clics de verdad. Cualquier otra cosa: apagado."""
-    entorno = os.environ if entorno is None else entorno
-    return str(entorno.get(VARIABLE, "")).strip() == "1"
+    """Apagado por defecto. Se prende en las opciones ("que haga clic y escriba") o con GAUCHADA_CLIC=1."""
+    if entorno is not None:
+        return str(entorno.get(VARIABLE, "")).strip() == "1"
+    if str(os.environ.get(VARIABLE, "")).strip() == "1":
+        return True
+    from gauchada import configuracion
+
+    return configuracion.cargar().puede_actuar
 
 
 # --- dónde tocar (sin Windows) ---

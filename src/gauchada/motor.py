@@ -11,6 +11,8 @@ programa `claude` y él usa la sesión que ya está iniciada.
 
 from __future__ import annotations
 
+import atexit
+import base64
 import json
 import os
 import shutil
@@ -61,12 +63,42 @@ def leer_instrucciones() -> str:
     return texto if estilo.modo_mayores() else texto.replace(PARA_MAYORES, PARA_TODOS, 1)
 
 
-def armar_pedido(pedido: str, ruta_captura: Path) -> str:
+def armar_pedido(pedido: str, ruta_captura: Path | None = None) -> str:
     return (
         f"Pedido de la persona: {pedido}\n"
-        f"Captura de su pantalla: {ruta_captura}\n"
-        "Leé la captura con Read y respondé con el idioma de respuestas."
+        "La captura de su pantalla es la imagen de este mensaje.\n"
+        "Respondé con el idioma de respuestas."
     )
+
+
+def armar_mensaje(pedido: str, ruta_captura: Path) -> bytes:
+    """El mensaje para `claude --input-format stream-json`: la captura adentro y el pedido.
+
+    La imagen viaja en el mensaje: el modelo no tiene ninguna herramienta (ni para leer archivos)
+    y contesta en una sola vuelta.
+    """
+    contenido: list[dict] = []
+    try:
+        datos = Path(ruta_captura).read_bytes()
+    except OSError:
+        datos = b""
+    if datos:
+        tipo = "image/png" if datos[:4] == b"\x89PNG" else "image/jpeg"
+        contenido.append(
+            {"type": "image", "source": {"type": "base64", "media_type": tipo, "data": base64.b64encode(datos).decode("ascii")}}
+        )
+    contenido.append({"type": "text", "text": armar_pedido(pedido)})
+    mensaje = {"type": "user", "message": {"role": "user", "content": contenido}}
+    return (json.dumps(mensaje, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def resultado_de_la_salida(salida: str) -> str:
+    """De la salida en renglones (`stream-json`), el renglón del resultado. Si no hay, la salida entera."""
+    for renglon in reversed(salida.splitlines()):
+        renglon = renglon.strip()
+        if renglon.startswith("{") and '"type":"result"' in renglon.replace(" ", ""):
+            return renglon
+    return salida
 
 
 def entorno_limpio(entorno: dict[str, str]) -> dict[str, str]:
@@ -76,24 +108,6 @@ def entorno_limpio(entorno: dict[str, str]) -> dict[str, str]:
         for k, v in entorno.items()
         if not k.upper().startswith(("CLAUDE", "ANTHROPIC"))
     }
-
-
-def sin_textos_largos(comando: list[str], carpeta: Path) -> tuple[list[str], bytes]:
-    """Saca de la línea de comando los dos textos largos. Devuelve el comando corto y el pedido.
-
-    El pedido (lo que sigue a `-p`) se devuelve aparte, para mandarlo por la entrada estándar.
-    Las instrucciones (`--system-prompt`) se guardan en `carpeta`, que no es ninguna de las
-    carpetas que el modelo puede leer, y se pasan con `--system-prompt-file`.
-    """
-    corto = list(comando)
-    lugar = corto.index("-p")
-    pedido = corto.pop(lugar + 1)
-    if "--system-prompt" in corto:
-        lugar = corto.index("--system-prompt")
-        archivo = carpeta / "instrucciones.txt"
-        archivo.write_text(corto[lugar + 1], encoding="utf-8")
-        corto[lugar : lugar + 2] = ["--system-prompt-file", str(archivo)]
-    return corto, pedido.encode("utf-8")
 
 
 def hay_internet(timeout: float = 3.0) -> bool:
@@ -142,45 +156,113 @@ class MotorClaudeCode:
         self.tiempo_limite = tiempo_limite
         self.ejecutable = ejecutable
         # Con el ejecutor de siempre se usa uno propio que se puede cancelar (T02).
-        self._ejecutar = self._correr_cancelable if ejecutar is subprocess.run else ejecutar
+        self._real = ejecutar is subprocess.run
+        self._ejecutar = self._correr_cancelable if self._real else ejecutar
+        self._tibio: subprocess.Popen | None = None  # un claude ya arrancado, esperando el pedido
+        self._base: Path | None = None
+        self._instrucciones_escritas: str | None = None
         self._proceso: subprocess.Popen | None = None
         self._cancelado = False
         self._candado = threading.Lock()
         self._hay_internet = comprobar_internet
         self.instrucciones = instrucciones if instrucciones is not None else leer_instrucciones()
 
-    def armar_comando(self, pedido: str, ruta_captura: Path, ejecutable: str) -> list[str]:
-        """El comando de Claude Code. Revisión de seguridad (H11): el modelo solo puede leer
-        la carpeta de la captura (una carpeta temporal que no tiene nada más).
+    def armar_comando(self, ejecutable: str, archivo_instrucciones: Path | str) -> list[str]:
+        """El comando de Claude Code. El pedido y la captura no van acá: entran por la entrada estándar.
 
-        - `--tools Read`: la única herramienta que existe es leer archivos.
-        - Sin `--allowedTools Read` (que dejaba leer cualquier archivo sin preguntar): leer
-          dentro de los directorios de trabajo no necesita permiso; fuera de ellos, sí.
-        - `--permission-prompts none`: lo que pediría permiso se niega solo (nadie contesta).
-        - `--restricted`: confina las herramientas de archivos a los directorios de trabajo
-          (la carpeta vacía donde corre y `--add-dir`, la de la captura) e ignora los
-          archivos de configuración del usuario.
+        - `--tools ""`: el modelo no tiene ninguna herramienta. No puede leer archivos (H11) ni
+          hacer nada: mira la imagen del mensaje y contesta texto.
+        - `--permission-prompts none` y `--restricted`: por las dudas, nada pide permiso y se
+          ignoran los archivos de configuración del usuario.
+        - Las instrucciones van en un archivo: la línea de comando de Windows no acepta más de
+          unos 32.000 caracteres.
         """
         return [
             ejecutable,
             "-p",
-            armar_pedido(pedido, ruta_captura),
             "--model", self.modelo,
-            "--tools", "Read",
-            "--add-dir", str(ruta_captura.parent),
+            "--tools", "",
             "--restricted",
             "--permission-prompts", "none",
             "--strict-mcp-config",
             "--disable-slash-commands",
             "--no-session-persistence",
-            "--system-prompt", self.instrucciones,
-            "--output-format", "json",
+            "--system-prompt-file", str(archivo_instrucciones),
+            "--input-format", "stream-json",
+            "--output-format", "stream-json",
+            "--verbose",
         ]
 
     def _error_de_conexion_o(self, tipo: TipoDeError, detalle: str) -> ErrorDelMotor:
         if not self._hay_internet():
             return ErrorDelMotor(TipoDeError.SIN_INTERNET, detalle)
         return ErrorDelMotor(tipo, detalle)
+
+    # --- carpetas y proceso precalentado ---
+
+    def _carpetas(self) -> tuple[Path, Path]:
+        """Una carpeta vacía donde corre claude y el archivo de instrucciones. Duran lo que el motor."""
+        if self._base is None:
+            self._base = Path(tempfile.mkdtemp(prefix="gauchada-motor-"))
+            (self._base / "trabajo").mkdir()
+            atexit.register(self.cerrar)
+        archivo = self._base / "instrucciones.txt"
+        if self._instrucciones_escritas != self.instrucciones:
+            archivo.write_text(self.instrucciones, encoding="utf-8")
+            self._instrucciones_escritas = self.instrucciones
+        return self._base / "trabajo", archivo
+
+    def _opciones(self, trabajo: Path) -> dict:
+        opciones: dict = {"cwd": str(trabajo), "env": entorno_limpio(dict(os.environ))}
+        if os.name == "nt":
+            opciones["creationflags"] = subprocess.CREATE_NO_WINDOW
+        return opciones
+
+    def precalentar(self) -> None:
+        """Arranca claude antes de que llegue el pedido (tarda más de un segundo en estar listo).
+
+        Queda esperando en su entrada estándar: no manda nada a ningún lado hasta que haya un
+        pedido. Se llama al activarse el asistente; `enfriar` lo cierra si no se usó.
+        """
+        if not self._real:
+            return
+        with self._candado:
+            if self._tibio is not None and self._tibio.poll() is None:
+                return
+            self._tibio = None
+        ejecutable = self.ejecutable or shutil.which("claude")
+        if not ejecutable:
+            return
+        try:
+            trabajo, archivo = self._carpetas()
+            proceso = subprocess.Popen(
+                self.armar_comando(ejecutable, archivo),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                **self._opciones(trabajo),
+            )
+        except OSError:
+            return
+        with self._candado:
+            if self._tibio is None:
+                self._tibio, proceso = proceso, None
+        if proceso is not None:  # otro hilo ya dejó uno
+            _terminar(proceso)
+
+    def enfriar(self) -> None:
+        """Cierra el proceso precalentado que no se usó (al apagarse el asistente)."""
+        with self._candado:
+            proceso, self._tibio = self._tibio, None
+        if proceso is not None:
+            _terminar(proceso)
+
+    def cerrar(self) -> None:
+        self.enfriar()
+        base, self._base = self._base, None
+        self._instrucciones_escritas = None
+        if base is not None:
+            shutil.rmtree(base, ignore_errors=True)
 
     def responder(self, pedido: str, ruta_captura: Path) -> str:
         simulado = diagnostico.simulacion(os.environ.get("GAUCHADA_SIMULAR"))
@@ -190,42 +272,33 @@ class MotorClaudeCode:
         ejecutable = self.ejecutable or shutil.which("claude")
         if not ejecutable:
             raise ErrorDelMotor(TipoDeError.SIN_SESION, "no se encontró el programa claude")
-        comando = self.armar_comando(pedido, ruta_captura, ejecutable)
-        opciones = {}
-        if os.name == "nt":
-            opciones["creationflags"] = subprocess.CREATE_NO_WINDOW
-        with (
-            tempfile.TemporaryDirectory(prefix="gauchada-trabajo-") as carpeta_vacia,
-            tempfile.TemporaryDirectory(prefix="gauchada-instrucciones-") as carpeta_instrucciones,
-        ):
-            # Windows no acepta una línea de comando de más de unos 32.000 caracteres, y las
-            # instrucciones más el pedido (con la lista de lo que hay en pantalla) la pasan.
-            # Las instrucciones van en un archivo aparte y el pedido entra por la entrada estándar.
-            comando, entrada = sin_textos_largos(comando, Path(carpeta_instrucciones))
-            try:
-                proceso = self._ejecutar(
-                    comando,
-                    input=entrada,
-                    capture_output=True,
-                    cwd=carpeta_vacia,
-                    env=entorno_limpio(dict(os.environ)),
-                    timeout=self.tiempo_limite,
-                    **opciones,
-                )
-            except subprocess.TimeoutExpired as e:
-                raise self._error_de_conexion_o(TipoDeError.DEMORA, "tiempo límite") from e
-            except FileNotFoundError as e:
-                raise ErrorDelMotor(TipoDeError.SIN_SESION, f"no está el programa claude: {e}") from e
-            except OSError as e:
-                raise ErrorDelMotor(TipoDeError.FALLA, f"no se pudo arrancar claude: {e}") from e
-        salida = (proceso.stdout or b"").decode("utf-8", errors="replace")
+        try:
+            trabajo, archivo = self._carpetas()
+        except OSError as e:
+            raise ErrorDelMotor(TipoDeError.FALLA, f"no se pudo preparar la carpeta: {e}") from e
+        comando = self.armar_comando(ejecutable, archivo)
+        try:
+            proceso = self._ejecutar(
+                comando,
+                input=armar_mensaje(pedido, ruta_captura),
+                capture_output=True,
+                timeout=self.tiempo_limite,
+                **self._opciones(trabajo),
+            )
+        except subprocess.TimeoutExpired as e:
+            raise self._error_de_conexion_o(TipoDeError.DEMORA, "tiempo límite") from e
+        except FileNotFoundError as e:
+            raise ErrorDelMotor(TipoDeError.SIN_SESION, f"no está el programa claude: {e}") from e
+        except OSError as e:
+            raise ErrorDelMotor(TipoDeError.FALLA, f"no se pudo arrancar claude: {e}") from e
+        salida = resultado_de_la_salida((proceso.stdout or b"").decode("utf-8", errors="replace"))
         errores = (proceso.stderr or b"").decode("utf-8", errors="replace")
         motivo = diagnostico.diagnosticar(salida, errores, proceso.returncode)
         if motivo is not None:
             raise ErrorDelMotor(TipoDeError(motivo.tipo), f"código de salida {proceso.returncode}", motivo.vuelve_a)
         if proceso.returncode != 0:
-            # Con salida JSON, claude puede terminar con código distinto de 0 y aun así
-            # explicar el error en la salida; igual se trata como falla.
+            # claude puede terminar con código distinto de 0 y aun así explicar el error en la
+            # salida; igual se trata como falla.
             raise self._error_de_conexion_o(TipoDeError.FALLA, f"código de salida {proceso.returncode}")
         try:
             return leer_salida_json(salida)
@@ -257,7 +330,11 @@ class MotorClaudeCode:
             opciones["stdin"] = subprocess.PIPE
         with self._candado:
             self._cancelado = False
-            proceso = subprocess.Popen(comando, **opciones)
+            proceso, self._tibio = self._tibio, None
+            if proceso is not None and proceso.poll() is not None:
+                proceso = None  # el precalentado se murió: se arranca uno nuevo
+            if proceso is None:
+                proceso = subprocess.Popen(comando, **opciones)
             self._proceso = proceso
         try:
             try:
