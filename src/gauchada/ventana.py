@@ -48,6 +48,7 @@ from gauchada.captura import excluir_de_capturas, sacar_captura
 from gauchada.motor import Motor, MotorClaudeCode
 from gauchada.pedido import atender_pedido
 from gauchada.elementos import leer_pantalla
+from gauchada.elementos import despertar as despertar_pantalla
 from gauchada.notas import MotorConNotas
 from gauchada.panel_familiar import conectar_al_boton
 from gauchada import configuracion
@@ -576,6 +577,7 @@ class _Avisador(QObject):
     paso = Signal(int, str)  # T18: número de pedido y la línea de en qué paso está
     vuelta = Signal(int, object, str)  # T18: una vuelta de la tarea, para el historial
     etiqueta = Signal(int, str)  # T18: cómo anotar en el historial la última vuelta
+    apartar = Signal(int, int, object)  # punto físico que se va a tocar y el aviso de "ya me corrí"
 
 
 class Asistente:
@@ -609,6 +611,8 @@ class Asistente:
             clicador.propio = self.freno.accion_propia
             clicador.frenar = self.freno.frenar
             clicador.dibujar = self.avisador.cursor.emit
+            clicador.apartar = self._pedir_apartarse
+            self.avisador.apartar.connect(self._apartarse)
         self.vigilancia = QTimer()  # mientras trabaja, mira seguido si la persona agarró el mouse
         self.vigilancia.setInterval(100)
         self.vigilancia.timeout.connect(self._vigilar_mouse)
@@ -629,6 +633,8 @@ class Asistente:
         # T08: si el modelo pregunta, la respuesta de la persona sigue el mismo hilo.
         self.conversacion = Conversacion()
         self.memoria = Memoria()  # lo que pidió hace un momento, para el contexto
+        self._corrido = False  # el asistente se corrió para no tapar un clic
+        self._se_corrio = False
         # T07: acompañar paso a paso. Mientras hay marcas, se mira si la pantalla cambió.
         self.acompanamiento: Acompanamiento | None = None
         self.vigia: Vigia | None = None
@@ -686,6 +692,44 @@ class Asistente:
         self.panel.adjustSize()
         self.panel.move(QPoint(zona.center().x() - self.panel.width() // 2, y + self.boton.height() - SOMBRA - (0 if self.boton.e.mayores else 4)))
 
+    # Correrse: el asistente no tapa lo que va a tocar (el buscador de muchos programas está arriba al centro).
+
+    def _pedir_apartarse(self, x: int, y: int) -> None:
+        """Desde el hilo del pedido: pide a la ventana que se corra y espera a que lo haga."""
+        listo = threading.Event()
+        self.avisador.apartar.emit(x, y, listo)
+        if listo.wait(1.0) and self._se_corrio:
+            time.sleep(0.25)  # que Windows termine de mover y redibujar
+
+    def _apartarse(self, x: int, y: int, listo) -> None:
+        try:
+            self._se_corrio = False
+            escala = QGuiApplication.primaryScreen().devicePixelRatio() or 1.0
+            punto = QPoint(round(x / escala), round(y / escala))
+            margen = 24
+            if self.panel.isVisible() and self.panel.geometry().adjusted(-margen, -margen, margen, margen).contains(punto):
+                self.panel.hide()
+                self._se_corrio = True
+            if self.boton.geometry().adjusted(-margen, -margen, margen, margen).contains(punto):
+                zona = QGuiApplication.primaryScreen().availableGeometry()
+                # La píldora está dibujada en el centro de su ventana: se la lleva a un costado, lejos del punto.
+                a_la_derecha = punto.x() < zona.center().x()
+                destino = zona.right() - self.boton.width() * 2 // 3 if a_la_derecha else zona.left() - self.boton.width() // 3
+                self.boton.move(destino, self.boton.y())
+                self._se_corrio = True
+            if self._se_corrio:
+                self._corrido = True
+                log.info("El asistente se corrió para no tapar lo que va a tocar")
+        finally:
+            listo.set()
+
+    def _volver_a_su_lugar(self) -> None:
+        if self._corrido:
+            self._corrido = False
+            self._ubicar()
+            if self.activacion.activa:
+                self.panel.show()
+
     def _tocar_boton(self) -> None:
         if self.activacion.activa:
             self._apagar(self.activacion.apagar())
@@ -710,6 +754,8 @@ class Asistente:
         precalentar = getattr(self.motor, "precalentar", None)
         if precalentar is not None and self.activacion.activa:
             threading.Thread(target=precalentar, name="gauchada-precalentar", daemon=True).start()
+            # Y que el programa de adelante vaya mostrando sus botones (los tipo Chrome tardan).
+            threading.Thread(target=despertar_pantalla, name="gauchada-despertar", daemon=True).start()
 
     def _apagar(self, habia_pedido: bool) -> None:
         """Deja todo apagado. Si había un pedido en curso, termina el proceso de claude."""
@@ -962,6 +1008,7 @@ class Asistente:
         self.panel.esperando(False)
         self.panel.mostrar_engano(getattr(resultado, "engano", False) is True)  # T17
         self.panel.mostrar_mensaje(resultado.texto)
+        self._volver_a_su_lugar()
         self._ubicar()
         self.capa.mostrar_marcas(resultado.marcas, resultado.escala)
         # Que el botón y el panel queden por encima de la capa.

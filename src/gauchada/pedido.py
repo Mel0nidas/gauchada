@@ -67,6 +67,26 @@ def mensaje_de_error(error: ErrorDelMotor, familiar: str | None = None) -> str:
     return _MENSAJES_DE_ERROR.get(error.tipo, textos.FALLA)
 
 
+PERMISO_SI = (
+    "Permiso de ahora: PODÉS hacer clic y escribir. Si la persona pide que hagas algo (poné, tocá, "
+    "reproducí, escribí, buscá ahí), hacelo con clic o escribir; no lo dejes en una marca."
+)
+PERMISO_NO = (
+    "Permiso de ahora: NO podés hacer clic ni escribir (está apagado). Abrir y buscar sí. Para lo demás, "
+    "marcá dónde tiene que tocar la persona y decíselo; no digas que lo hiciste."
+)
+
+
+def _permiso(ejecutor) -> str:
+    """Le dice al modelo si el asistente puede tocar, para que actúe o marque sin dudar."""
+    clicador = getattr(ejecutor, "clicador", None)
+    activado = getattr(clicador, "activado", None)
+    try:
+        return PERMISO_SI if activado is not None and activado() else PERMISO_NO
+    except Exception:
+        return PERMISO_NO
+
+
 def atender_pedido(
     pedido: str,
     motor: Motor,
@@ -118,13 +138,16 @@ def atender_pedido(
         # T16: si la pantalla es de plata, el modelo lo sabe (la regla igual la cumple el ejecutor).
         veredicto = (guardia_de_plata or plata.Guardia()).mirar(elementos)
         try:
-            crudo = motor.responder(plata.agregar_aviso(agregar_elementos(pedido, elementos, escala), veredicto), ruta)
+            para_el_modelo = plata.agregar_aviso(agregar_elementos(pedido, elementos, escala), veredicto)
+            crudo = motor.responder(f"{para_el_modelo}\n\n{_permiso(ejecutor)}", ruta)
         except ErrorDelMotor as e:
             log.warning("El motor falló: %s", e)
             return Resultado(mensaje_de_error(e))
         except Exception:
             log.exception("Error inesperado en el motor")
             return Resultado(textos.FALLA)
+        log.info("Pantalla: %d elementos leídos", len(elementos))
+        log.debug("Respuesta del modelo: %s", crudo.replace("\n", " | "))  # solo al depurar: trae texto de la pantalla
         respuesta = interpretar(crudo)
         contrasenas.cuidar_respuesta(respuesta, pedido)  # T14: el modelo no pide ni escribe claves
         if respuesta.engano is not None:  # T17: antes de todo lo demás; no se hace ninguna acción

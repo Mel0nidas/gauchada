@@ -532,7 +532,8 @@ def test_asistente_hace_la_tarea_y_muestra_en_que_paso_esta(app, asistente):
     assert a.lineas_ == ["Paso 1: Abriendo WhatsApp", "Paso 2: Abriendo la conversación"]
     assert a.panel.mensaje.text() == "Listo, abrí la conversación de Juan Pérez."
     assert a.panel.linea_de_paso.isHidden()
-    entradas = [e for _, es in a.historial.leer() for e in es]
+    # El historial guarda la hora al segundo y muestra lo más nuevo arriba: se ordena por paso.
+    entradas = sorted((e for _, es in a.historial.leer() for e in es), key=lambda e: e.pedido)
     assert [e.pedido for e in entradas] == [f"abrí la conversación de Juan Pérez (paso {n})" for n in (1, 2, 3)]
     assert entradas[0].acciones == ["abrir WhatsApp: abierto"]
     assert entradas[1].acciones == ["clic #2: clic"]

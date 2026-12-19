@@ -21,6 +21,7 @@ import logging
 import os
 import sys
 import threading
+import time
 from dataclasses import dataclass, replace
 from typing import Callable, Iterable
 
@@ -204,8 +205,70 @@ def resolver(
 LeerElementos = Callable[[Escala], list[Elemento]]
 
 
+ESPERA_DESPERTAR = 0.35  # lo que tarda un programa tipo Chrome en mostrar su contenido después de la primera lectura
+RELECTURAS = 2
+
+
+def es_tipo_chrome(hwnd: int) -> bool:
+    """Chrome, Edge y los programas hechos con ellos (Spotify, WhatsApp, Slack...): muestran sus
+    botones recién después de que alguien los lee por primera vez."""
+    if sys.platform != "win32" or not hwnd:
+        return False
+    try:
+        import ctypes
+
+        clase = ctypes.create_unicode_buffer(64)
+        ctypes.windll.user32.GetClassNameW(hwnd, clase, 64)
+        return clase.value.startswith("Chrome_")
+    except Exception:
+        return False
+
+
 def leer_pantalla(escala: Escala, tiempo_limite: float = TIEMPO_LIMITE, maximo: int = MAXIMO) -> list[Elemento]:
+    """Como `leer_una_vez`, pero si adelante hay un programa tipo Chrome que todavía no mostró
+    su contenido (la primera lectura lo despierta), espera un momento y lee de nuevo."""
+    leidos = _leer_una_vez(escala, tiempo_limite, maximo)
+    if leidos is None or sys.platform != "win32":
+        return leidos or []  # se cortó por tiempo o falló: no se insiste
+    elementos = leidos
+    try:
+        adelante = ventana_de_adelante(os.getpid())
+    except Exception:
+        return elementos
+    if not es_tipo_chrome(adelante):
+        return elementos
+    for _ in range(RELECTURAS):
+        if len(elementos) >= POCOS_ELEMENTOS:
+            break
+        time.sleep(ESPERA_DESPERTAR)
+        otra = _leer_una_vez(escala, tiempo_limite, maximo)
+        if otra is None:
+            break
+        if len(otra) > len(elementos):
+            elementos = otra
+    return elementos
+
+
+POCOS_ELEMENTOS = 40  # con menos que esto, un programa tipo Chrome casi seguro no mostró su contenido
+
+
+def despertar() -> None:
+    """Lee una vez la ventana de adelante y descarta el resultado: así, cuando llegue el pedido,
+    los programas tipo Chrome ya muestran sus botones. Nunca levanta."""
+    try:
+        if sys.platform == "win32" and es_tipo_chrome(ventana_de_adelante(os.getpid())):
+            leer_una_vez(Escala(1, 1, 1, 1), 2.0, 1)
+    except Exception:
+        log.debug("No se pudo despertar la ventana de adelante", exc_info=True)
+
+
+def leer_una_vez(escala: Escala, tiempo_limite: float = TIEMPO_LIMITE, maximo: int = MAXIMO) -> list[Elemento]:
+    return _leer_una_vez(escala, tiempo_limite, maximo) or []
+
+
+def _leer_una_vez(escala: Escala, tiempo_limite: float, maximo: int) -> list[Elemento] | None:
     """Lee los elementos de la ventana de adelante y de la barra de tareas. Nunca levanta.
+    Devuelve None si se cortó por tiempo o falló.
 
     Se lee en un hilo aparte (con su propio COM) para poder cortar a los `tiempo_limite`
     segundos: si un programa no contesta, el pedido no se frena. Si se pasa del tiempo
@@ -227,9 +290,9 @@ def leer_pantalla(escala: Escala, tiempo_limite: float = TIEMPO_LIMITE, maximo: 
     threading.Thread(target=trabajar, name="gauchada-elementos", daemon=True).start()
     if not terminado.wait(tiempo_limite):
         log.warning("La lectura de elementos pasó de %.1f s: el pedido sale solo con la captura", tiempo_limite)
-        return []
+        return None
     if not caja:
-        return []
+        return None
     return elegir(caja[0], escala.ancho_real, escala.alto_real, maximo)
 
 

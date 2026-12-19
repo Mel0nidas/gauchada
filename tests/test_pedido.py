@@ -24,7 +24,7 @@ def test_pedido_normal_muestra_el_mensaje_y_borra_la_captura():
     assert atender_pedido("¿qué tengo abierto?", motor, captura).texto == "Tenés abierto el Bloc de notas."
     assert len(captura.rutas) == 1
     pedido, ruta = motor.llamadas[0]
-    assert pedido == "¿qué tengo abierto?"
+    assert pedido.splitlines()[0] == "¿qué tengo abierto?" and "Permiso de ahora: NO" in pedido
     assert ruta == captura.rutas[0]
     assert not ruta.exists()
     assert not ruta.parent.exists()

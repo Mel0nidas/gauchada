@@ -226,9 +226,14 @@ class VigiaDelMouse:
                 return None
             # Lo que estaba apretado al empezar deja de ignorarse cuando se suelta.
             self._ignoradas = self._ignoradas & lectura.apretadas
-            if (lectura.apretadas | lectura.tocadas) - self._ignoradas:
+            teclas = (lectura.apretadas | lectura.tocadas) - self._ignoradas
+            if teclas:
+                log.debug("Freno por teclas o botones (códigos): %s", sorted(teclas))
                 return True
-            return math.hypot(lectura.x - self._base.x, lectura.y - self._base.y) > self.umbral
+            lejos = math.hypot(lectura.x - self._base.x, lectura.y - self._base.y)
+            if lejos > self.umbral:
+                log.debug("Freno porque el mouse se movió %.0f píxeles", lejos)
+            return lejos > self.umbral
 
     @contextlib.contextmanager
     def propio(self, teclas: frozenset[int] | None = None) -> Iterator[None]:

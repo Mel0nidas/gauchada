@@ -289,7 +289,7 @@ def test_el_cursor_propio_viaja_desde_el_mouse_y_se_esconde_al_final():
     c = armar(posicion=(1460, 320))
     c.hacer("clic", "#2", ELEMENTOS, ESCALA, siempre)
     viaje = [p for p, tocando in c.dibujos if p is not None and not tocando]
-    assert len(viaje) >= 1000 / (clic.VELOCIDAD * clic.PASO)
+    assert len(viaje) >= 1000 / (clic.VELOCIDAD_RAPIDA * clic.PASO)  # por defecto, el aspecto estándar: rápido
     assert viaje[-1] == (460, 320)
     assert all(y == 320 for _, y in viaje) and viaje == sorted(viaje, reverse=True)
     assert ((460, 320), True) in c.dibujos  # se ve el toque

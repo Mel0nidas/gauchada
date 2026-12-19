@@ -54,6 +54,20 @@ VELOCIDAD = 700  # píxeles físicos por segundo: una sola velocidad, que se pue
 PASO = 0.025  # segundos entre un tramo y el siguiente del viaje
 PAUSA_ANTES = 0.35  # segundos quieto sobre el lugar antes de tocar, para que se vea dónde
 PAUSA_DESPUES = 0.35  # segundos que se ve el toque
+VELOCIDAD_RAPIDA = 2600  # fuera del modo para personas mayores: se ve adónde va, sin hacer esperar
+PAUSA_RAPIDA = 0.12
+
+
+def _con_calma() -> bool:
+    """En el modo para personas mayores el cursor va despacio; si no, rápido."""
+    try:
+        from gauchada import estilo
+
+        return estilo.modo_mayores()
+    except Exception:
+        return True
+
+
 TOLERANCIA = 4  # píxeles que puede correrse un elemento entre la captura y el clic (redondeos)
 
 
@@ -271,6 +285,8 @@ class Clicador:
         self.frenar = frenar
         self.dormir = dormir
         self.activado = activado
+        # Antes de tocar, el asistente corre sus propias ventanas si tapan el lugar (la ventana lo conecta).
+        self.apartar: Callable[[int, int], None] = lambda x, y: None
 
     def hacer(
         self, tipo: str, objetivo: str, elementos: list[Elemento], escala: Escala | None, puede_seguir: Callable[[], bool]
@@ -288,6 +304,10 @@ class Clicador:
         if rechazo is not None:
             return self._no_toca(rechazo, destino, escala, etiqueta)
         try:
+            try:
+                self.apartar(destino.x, destino.y)
+            except Exception:
+                log.exception("No se pudieron correr las ventanas del asistente")
             if not self._viajar(destino, puede_seguir):
                 return Hecho("frenado", textos.FRENADO)
             nuevos = self._releer(escala)
@@ -315,7 +335,7 @@ class Clicador:
             with propio_con(self.propio, TECLAS_DEL_CLIC):
                 self.sistema.tocar(destino.x, destino.y, tipo)
             self.dibujar((destino.x, destino.y), True)
-            self.dormir(PAUSA_DESPUES)
+            self.dormir(PAUSA_DESPUES if _con_calma() else PAUSA_RAPIDA)
             return Hecho("clic", None, detalle=f"{destino.elemento.tipo} {destino.elemento.nombre!r}")
         finally:
             self.dibujar(None, False)
@@ -325,13 +345,14 @@ class Clicador:
 
         El mouse de la persona no se mueve: si lo agarra, `puede_seguir` lo ve.
         """
+        calma = _con_calma()
         desde = self.sistema.posicion() or (destino.x, destino.y)
-        for punto in trayecto(desde, (destino.x, destino.y)):
+        for punto in trayecto(desde, (destino.x, destino.y), VELOCIDAD if calma else VELOCIDAD_RAPIDA):
             if not puede_seguir():
                 return False
             self.dibujar(punto, False)
             self.dormir(PASO)
-        self.dormir(PAUSA_ANTES)
+        self.dormir(PAUSA_ANTES if calma else PAUSA_RAPIDA)
         return puede_seguir()
 
     def _es_consola_en(self, x: int, y: int) -> bool:

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from gauchada import textos
+from gauchada.pedido import PERMISO_NO
 from gauchada.elementos import (
     CAMPO_DE_CONTRASENA,
     LARGO_NOMBRE,
@@ -225,7 +226,7 @@ def test_si_la_lectura_falla_el_pedido_sale_igual_y_las_coordenadas_andan():
 
     motor = MotorDeMentira('marca recuadro 10 10 50 20 "Acá"\nlisto')
     resultado = atender_pedido("marcame", motor, CapturaFalsa(), leer)
-    assert motor.llamadas[0][0] == "marcame"
+    assert motor.llamadas[0][0] == f"marcame\n\n{PERMISO_NO}"
     assert len(resultado.marcas) == 1
     assert resultado.elementos == []
 
@@ -233,7 +234,7 @@ def test_si_la_lectura_falla_el_pedido_sale_igual_y_las_coordenadas_andan():
 def test_sin_lector_el_pedido_es_el_de_siempre():
     motor = MotorDeMentira()
     atender_pedido("hola", motor, CapturaFalsa())
-    assert motor.llamadas[0][0] == "hola"
+    assert motor.llamadas[0][0] == f"hola\n\n{PERMISO_NO}"
 
 
 def test_leer_pantalla_corta_por_tiempo(monkeypatch):
