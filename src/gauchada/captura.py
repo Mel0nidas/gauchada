@@ -44,7 +44,9 @@ def sacar_captura(destino: Path) -> Path:
     from gauchada import contrasenas  # T14
 
     # sin all_screens: solo la pantalla principal. T14: con los campos de contraseña tapados.
-    img = contrasenas.capturar_tapando(ImageGrab.grab)
+    from gauchada import pantalla
+
+    img = contrasenas.capturar_tapando(ImageGrab.grab if pantalla.activa().principal else pantalla.agarrar)
     ancho, alto = img.size
     escala = escala_de_imagen(ancho, alto, LADO_MAXIMO)
     if escala.factor < 1.0:

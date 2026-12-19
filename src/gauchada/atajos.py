@@ -22,12 +22,17 @@ from gauchada.acciones import Accion
 from gauchada.programas import normalizar
 
 _INICIO = r"^(?:che )?(?:gauchada )?(?:por favor )?"
+# Como llega dictado: muletillas adelante y el voseo mal escrito ("abrí" sale "hablas", "abras", "abrir"...).
+_MULETILLAS = r"(?:(?:ok|okey|bueno|dale|a ver|eh|hola|mira|escucha|escuchame),? )*"
+_PEDIR = r"(?:(?:quiero|necesito|quisiera) que (?:me )?|(?:podes|podrias|puedes|podrias por favor) (?:me )?|(?:agarra|agarre|anda|veni) y (?:me )?|me )?"
 _FIN = r"(?: por favor| porfa)?[.!?]*$"
 _ABRIR = re.compile(
     _INICIO
-    + r"(?:abrime|abrir|abrilo|abri|abre|abreme|open|quiero abrir|necesito abrir|anda a|pasame a|pasa a|volve a|mostrame)\s+"
+    + _MULETILLAS
+    + _PEDIR
+    + r"(?:abrime|abrir|abrilo|abri|abre|abreme|abras|abra|abris|abrieras|hablas|habras|habri|open|quiero abrir|necesito abrir|anda a|pasame a|pasa a|volve a|mostrame|traeme|trae)\s+"
     r"(?:el |la |los |las |mi |mis |un |una |al |a |the )?(?:programa |aplicacion |app |ventana (?:de |del )?)?"
-    r"(.+?)(?: por favor)?[.!]*$"
+    r"(.+?)(?: por favor)?[.!?]*$"
 )
 _LO_QUE_SUENA = r"(?: (?:la |el |de |esta |este |ese |esa )?(?:musica|cancion|tema|video|pelicula|peli|radio|podcast|audio))"
 _SONIDO: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -68,7 +73,7 @@ def _simple(pedido: str) -> str | None:
     return normalizar(pedido).strip("¿¡ ")
 
 
-def abrir_directo(pedido: str, buscar: Buscar | None) -> Accion | None:
+def abrir_directo(pedido: str, buscar: Buscar | None, parecido: Buscar | None = None) -> Accion | None:
     """Si el pedido es solo "abrime <nombre exacto>", la acción de abrirlo. Si no, None."""
     texto = _simple(pedido)
     if buscar is None or texto is None:
@@ -81,6 +86,8 @@ def abrir_directo(pedido: str, buscar: Buscar | None) -> Accion | None:
         return None  # "abrime Spotify y poné música" es más que abrir
     try:
         destino = buscar(nombre)
+        if destino is None and parecido is not None:
+            destino = parecido(nombre)  # "guasap" por WhatsApp, "chrome" por Google Chrome
     except Exception:
         return None
     if destino is None:
@@ -131,9 +138,11 @@ def hora_directa(pedido: str, ahora: Callable[[], datetime] = datetime.now) -> s
     return None
 
 
-def directo(pedido: str, buscar: Buscar | None, ahora: Callable[[], datetime] = datetime.now) -> Directa | None:
+def directo(
+    pedido: str, buscar: Buscar | None, ahora: Callable[[], datetime] = datetime.now, parecido: Buscar | None = None
+) -> Directa | None:
     """El atajo que le corresponde al pedido, o None si tiene que ir al modelo."""
-    accion = abrir_directo(pedido, buscar)
+    accion = abrir_directo(pedido, buscar, parecido)
     if accion is not None:
         return Directa(textos.ATAJO_ABRI.format(nombre=accion.objetivo), accion)
     accion = sonido_directo(pedido)

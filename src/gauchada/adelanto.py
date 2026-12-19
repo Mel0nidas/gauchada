@@ -35,11 +35,10 @@ Huella = Callable[[], object]
 def huella_de_pantalla() -> object | None:
     """(ventana de adelante, foto chica en grises) de la pantalla de ahora. None si no se puede."""
     try:
-        from PIL import ImageGrab
-
+        from gauchada import pantalla
         from gauchada.elementos import ventana_de_adelante
 
-        foto = ImageGrab.grab().convert("L").resize(LADO)
+        foto = pantalla.agarrar().convert("L").resize(LADO)
         return (ventana_de_adelante(os.getpid()), foto)
     except Exception:
         log.debug("No se pudo sacar la huella de la pantalla", exc_info=True)
@@ -70,6 +69,7 @@ class _Mirada:
     huella: object
     cuando: float
     escala: object = None
+    plata: object = None  # lo que dijo la guardia de plata de esos elementos (None = no se miró)
     usada: bool = field(default=False)
 
 
@@ -84,7 +84,9 @@ class Adelanto:
         huella: Huella = huella_de_pantalla,
         reloj: Callable[[], float] = time.monotonic,
         vigencia: float = VIGENCIA,
+        mirar_plata: Callable | None = None,
     ) -> None:
+        self._mirar_plata = mirar_plata  # de paso se mira si es una pantalla de banco (lleva hasta 1 s)
         self._capturar = capturar
         self._leer = leer_elementos
         self._medir = medir
@@ -116,6 +118,7 @@ class Adelanto:
                     from gauchada.marcas import medir_captura as medir
                 escala = medir(ruta)
                 elementos = list(self._leer(escala))
+                veredicto = self._mirar_plata(elementos) if self._mirar_plata is not None else None
                 despues = self._huella()
             except Exception:
                 log.debug("No se pudo mirar por adelantado", exc_info=True)
@@ -124,7 +127,7 @@ class Adelanto:
             if not misma_pantalla(antes, despues):  # la pantalla se estaba moviendo: no sirve
                 shutil.rmtree(carpeta, ignore_errors=True)
                 return False
-            nueva = _Mirada(carpeta, ruta, elementos, despues, self._reloj(), escala)
+            nueva = _Mirada(carpeta, ruta, elementos, despues, self._reloj(), escala, veredicto)
             with self._candado:
                 if turno != self._turno:  # la soltaron o pidieron otra mientras tanto
                     vieja, nueva = nueva, None
@@ -176,9 +179,13 @@ class Adelanto:
             return None
         return mirada
 
-    def envolver(self, capturar: Capturar, leer_elementos: Callable) -> tuple[Capturar, Callable]:
-        """Una captura y una lectura de elementos que usan la mirada guardada si sirve."""
+    def envolver(self, capturar: Capturar, leer_elementos: Callable, guardia=None):
+        """Una captura y una lectura de elementos que usan la mirada guardada si sirve.
+
+        Con `guardia` (la de plata) devuelve además una guardia que contesta con lo ya mirado.
+        """
         tomada: list[_Mirada] = []
+        veredictos: list[object] = []
 
         def capturar_rapido(destino: Path) -> Path:
             tomada.clear()
@@ -196,8 +203,21 @@ class Adelanto:
             return destino
 
         def leer_rapido(escala):
+            veredictos.clear()
             if tomada:
-                return tomada.pop().elementos
+                mirada = tomada.pop()
+                if mirada.plata is not None:
+                    veredictos.append((mirada.elementos, mirada.plata))
+                return mirada.elementos
             return leer_elementos(escala)
 
-        return capturar_rapido, leer_rapido
+        if guardia is None:
+            return capturar_rapido, leer_rapido
+
+        class GuardiaRapida:
+            def mirar(self, elementos):
+                if veredictos and veredictos[0][0] is elementos:
+                    return veredictos.pop()[1]  # la misma pantalla, ya mirada
+                return guardia.mirar(elementos)
+
+        return capturar_rapido, leer_rapido, GuardiaRapida()

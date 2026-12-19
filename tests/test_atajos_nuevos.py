@@ -98,3 +98,55 @@ def test_la_accion_de_sonido_respeta_el_freno():
     e = _ejecutor(puede=lambda: False)
     informe = e.ejecutar([Accion("sonido", "subir")])
     assert informe.mensaje_de_error == textos.FRENADO and e.escritor.sistema.mandadas == []
+
+
+# --- lo que llega dictado ---
+
+
+def test_abrir_entiende_el_voseo_mal_escrito_y_las_muletillas():
+    from gauchada.atajos import abrir_directo
+
+    class Destino:
+        class programa:
+            nombre = "WhatsApp"
+
+        ventana = None
+
+    buscar = lambda nombre: Destino if nombre == "whatsapp" else None  # noqa: E731
+    for dicho in (
+        "Quiero que hablas WhatsApp.",
+        "Agarré y abrí Whatsapp",
+        "Ok, bueno, abrime el WhatsApp por favor",
+        "¿Podés abrir WhatsApp?",
+        "quiero que me abras whatsapp",
+    ):
+        accion = abrir_directo(dicho, buscar)
+        assert accion is not None and accion.objetivo == "WhatsApp", dicho
+    assert abrir_directo("abrí WhatsApp y escribile a Juan", buscar) is None  # eso es más que abrir
+
+
+def test_abrir_usa_el_nombre_parecido_solo_si_el_exacto_no_esta():
+    from gauchada.atajos import abrir_directo
+
+    class Destino:
+        class programa:
+            nombre = "Google Chrome"
+
+        ventana = None
+
+    assert abrir_directo("abrime chrome", lambda n: None, lambda n: Destino if n == "chrome" else None).objetivo == "Google Chrome"
+    assert abrir_directo("abrime chrome", lambda n: None) is None
+
+
+def test_buscar_parecido_pide_un_solo_candidato():
+    from gauchada.programas import Programa, Programas
+
+    def con(*nombres):
+        return Programas(leer_catalogo=lambda: [Programa(n, "app", n) for n in nombres], listar=lambda: [], navegador=lambda: ("", ""))
+
+    uno = con("Google Chrome", "WhatsApp", "Spotify")
+    assert uno.buscar_parecido("chrome").programa.nombre == "Google Chrome"
+    assert uno.buscar_parecido("whatsap").programa.nombre == "WhatsApp"
+    assert uno.buscar_parecido("excel") is None
+    dos = con("Google Chrome", "Chrome Remote Desktop")
+    assert dos.buscar_parecido("chrome") is None

@@ -53,6 +53,8 @@ from gauchada.marcas import (
     unir,
 )
 
+from gauchada import pantalla as pantallas
+
 log = logging.getLogger(__name__)
 
 # Como Skydive: trazo blanco con contorno oscuro fino, se ve sobre fondo claro y oscuro.
@@ -133,7 +135,7 @@ def estilo_extendido(hwnd: int) -> int:
 
 
 def _geometria_pantalla() -> Rect:
-    g = QGuiApplication.primaryScreen().geometry()
+    g = pantallas.qt().geometry()  # la pantalla elegida para el asistente
     return Rect(g.x(), g.y(), g.width(), g.height())
 
 
@@ -266,8 +268,10 @@ class Capa(QWidget):
             return
         if self.cursor is None:
             self._ajustar_a_pantalla()
-        ratio = QGuiApplication.primaryScreen().devicePixelRatio() or 1.0
-        self.cursor = (punto[0] / ratio - self.x(), punto[1] / ratio - self.y())
+        suya = pantallas.qt()
+        ratio = suya.devicePixelRatio() or 1.0
+        g = suya.geometry()  # el punto viene en píxeles reales desde la esquina de esa pantalla
+        self.cursor = (punto[0] / ratio - (self.x() - g.x()), punto[1] / ratio - (self.y() - g.y()))
         self.tocando = tocando
         self._repintar_cursor(antes)
         self._repintar_cursor(self.cursor)

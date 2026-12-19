@@ -169,8 +169,10 @@ def muestra_de_pantalla() -> bytes:
     No se guarda ni se manda a ningún lado. Las ventanas del asistente (y la capa de
     marcas) están excluidas de las capturas, así que no cuentan como cambio.
     """
-    from PIL import Image, ImageGrab
+    from PIL import Image
 
-    img = ImageGrab.grab()
+    from gauchada import pantalla
+
+    img = pantalla.agarrar()
     img = img.reduce(max(1, min(img.width // ANCHO_MUESTRA, img.height // ALTO_MUESTRA)))  # rápido
     return img.resize((ANCHO_MUESTRA, ALTO_MUESTRA), Image.Resampling.BOX).convert("L").tobytes()

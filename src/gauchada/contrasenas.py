@@ -35,6 +35,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Callable, Iterable
 
+from gauchada import pantalla
+
 log = logging.getLogger(__name__)
 
 MARGEN = 12  # píxeles físicos alrededor de cada campo que se tapa
@@ -301,7 +303,7 @@ def es_contrasena(es_password: bool, runtime_id: tuple, memoria: Memoria | None 
 
 
 def leer_zonas(tiempo_limite: float = TIEMPO_LIMITE) -> Lectura:
-    """Los campos de contraseña de todas las ventanas visibles de la pantalla principal.
+    """Los campos de contraseña de las ventanas que se ven en la pantalla del asistente.
 
     En un hilo aparte con su propio COM; si se pasa del tiempo, devuelve lo que alcanzó a
     leer marcado como incompleto (las ventanas se recorren de adelante hacia atrás).
@@ -390,7 +392,8 @@ def _leer(encontradas: list[Zona], estado: dict) -> bool:
                     continue
                 r = el.CachedBoundingRectangle
                 if r.right > r.left and r.bottom > r.top:
-                    encontradas.append(Zona(r.left, r.top, r.right - r.left, r.bottom - r.top))
+                    ox, oy = pantalla.activa().x, pantalla.activa().y  # desde la esquina de la pantalla del asistente
+                    encontradas.append(Zona(r.left - ox, r.top - oy, r.right - r.left, r.bottom - r.top))
             except Exception:
                 todo_bien = False
                 continue
@@ -454,14 +457,31 @@ def ventanas_visibles(propio: int, ancho: int, alto: int) -> list[int]:
                 return True
             r = wintypes.RECT()
             user32.GetWindowRect(hwnd, ctypes.byref(r))
-            if r.right > 0 and r.bottom > 0 and r.left < ancho and r.top < alto and r.right > r.left and r.bottom > r.top:
-                lista.append(int(hwnd))
+            if not (r.right > r.left and r.bottom > r.top):
+                return True
+            # Lo que se ve de la ventana en esta pantalla. Una ventana maximizada en la pantalla
+            # de al lado se pasa unos píxeles que no se muestran: por eso el margen.
+            borde = BORDE if user32.IsZoomed(hwnd) else 0
+            if _recorte(r.left + borde, r.top + borde, r.right - borde, r.bottom - borde, activa) is None:
+                return True  # no se ve nada de ella en esta pantalla
+            lista.append(int(hwnd))
         except Exception:
             pass
         return True
 
-    user32.EnumWindows(FIRMA(cada_una), 0)
+    activa = pantalla.activa()
+    user32.EnumWindows(FIRMA(cada_una), 0)  # de adelante hacia atrás
     return lista
+
+
+BORDE = 10  # píxeles que una ventana maximizada se pasa de su pantalla (no se ven)
+
+
+def _recorte(izq: int, arr: int, der: int, aba: int, p) -> tuple[int, int, int, int] | None:
+    """La parte de un rectángulo que cae dentro de la pantalla `p`, o None si no cae nada."""
+    izq, arr = max(izq, p.x), max(arr, p.y)
+    der, aba = min(der, p.x + p.ancho), min(aba, p.y + p.alto)
+    return (izq, arr, der, aba) if der > izq and aba > arr else None
 
 
 def foco_en_contrasena() -> bool | None:

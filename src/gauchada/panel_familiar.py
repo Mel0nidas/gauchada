@@ -173,6 +173,18 @@ class PanelDelFamiliar(QWidget):
         caja_aspecto = QGroupBox("Aspecto")
         capa_aspecto = QVBoxLayout(caja_aspecto)
         capa_aspecto.addWidget(self.modo_mayores)
+        # Con más de una pantalla: en cuál trabaja el asistente.
+        from PySide6.QtWidgets import QComboBox
+
+        from gauchada import pantalla, textos
+
+        self.pantalla = QComboBox()
+        self._pantallas = pantalla.listar()
+        for i, p in enumerate(self._pantallas, 1):
+            texto = f"{textos.INICIADOR_PANTALLA.format(numero=i)}  ·  {p.ancho} × {p.alto}"
+            self.pantalla.addItem(texto + (f"  ·  {textos.INICIADOR_PRINCIPAL}" if p.principal else ""), p.nombre)
+        self.pantalla.setVisible(len(self._pantallas) > 1)
+        capa_aspecto.addWidget(self.pantalla)
         capa_aspecto.addWidget(nota_aspecto)
 
         # Qué puede hacer: marcar, abrir y buscar siempre; clic y escritura, solo si se prende.
@@ -234,6 +246,8 @@ class PanelDelFamiliar(QWidget):
         self.sitios_de_plata.setPlainText(datos.sitios_de_plata)  # T16
         self.modo_mayores.setChecked(datos.modo_mayores)
         self.puede_actuar.setChecked(datos.puede_actuar)
+        self._pantalla_guardada = datos.pantalla
+        self.pantalla.setCurrentIndex(max(0, self.pantalla.findData(datos.pantalla)))
         self.aviso_guardado.clear()
         self._contar()
 
@@ -242,6 +256,15 @@ class PanelDelFamiliar(QWidget):
         self.contador.setText(f"{largo} / {LARGO_MAXIMO_NOTAS} caracteres")
         self.contador.setStyleSheet("color: #b00020;" if largo > LARGO_MAXIMO_NOTAS else "")
         self.aviso_guardado.clear()
+
+    def _pantalla_elegida(self) -> str:
+        """La del desplegable; si no se tocó (o hay una sola pantalla), la que ya estaba guardada."""
+        guardada = getattr(self, "_pantalla_guardada", "")
+        if len(self._pantallas) <= 1:
+            return guardada
+        elegida = self.pantalla.currentData() or ""
+        principal = next((p.nombre for p in self._pantallas if p.principal), "")
+        return guardada if (not guardada and elegida == principal) else elegida
 
     def guardar(self) -> Configuracion:
         pedida = Configuracion(
@@ -252,6 +275,7 @@ class PanelDelFamiliar(QWidget):
             sitios_de_plata=self.sitios_de_plata.toPlainText(),  # T16
             modo_mayores=self.modo_mayores.isChecked(),
             puede_actuar=self.puede_actuar.isChecked(),
+            pantalla=self._pantalla_elegida(),
         )
         recortadas = len(pedida.notas.strip()) > LARGO_MAXIMO_NOTAS
         try:

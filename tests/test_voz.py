@@ -282,3 +282,18 @@ def test_oido_se_puede_volver_a_abrir():
         assert avisos.finales()[-1] == (Evento.ENTENDI, esperado)
     assert len(microfonos) == 2
     assert all(m.cerrado for m in microfonos)
+
+
+def test_una_frase_larga_aguanta_una_pausa_para_pensar():
+    """Quien dicta un mensaje largo para a pensar: no se lo corta a la mitad."""
+    audio = np.concatenate([silencio(0.5), voz_sintetica(3.0), silencio(1.5), voz_sintetica(1.5), silencio(3.0)])
+    frase, cuando = pasar(FinDeFrase(), audio)
+    assert frase is not None
+    assert len(frase) / TASA > 5.5  # entró la segunda parte
+    assert cuando > 6.5 + 1.8
+
+
+def test_una_orden_corta_termina_rapido():
+    audio = np.concatenate([silencio(0.5), voz_sintetica(1.2), silencio(3.0)])
+    frase, cuando = pasar(FinDeFrase(), audio)
+    assert frase is not None and cuando < 0.5 + 1.2 + 1.4

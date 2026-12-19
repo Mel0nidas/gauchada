@@ -34,6 +34,8 @@ class Configuracion:
     modo_mayores: bool = False
     # Opción: que el asistente haga clic y escriba (apagado: solo marca, abre y busca).
     puede_actuar: bool = False
+    # La pantalla donde trabaja el asistente, por su nombre de Windows ("" = la principal).
+    pantalla: str = ""
 
     def recortada(self) -> "Configuracion":
         """Copia con cada campo limpio y dentro de su largo máximo."""
@@ -45,6 +47,7 @@ class Configuracion:
             sitios_de_plata=self.sitios_de_plata.strip()[:LARGO_MAXIMO_SITIOS],  # T16
             modo_mayores=self.modo_mayores is True,
             puede_actuar=self.puede_actuar is True,
+            pantalla=self.pantalla.strip()[:64] if isinstance(self.pantalla, str) else "",
         )
 
 
@@ -70,7 +73,7 @@ def cargar(ruta: Path | None = None) -> Configuracion:
         log.warning("Configuración con forma inesperada; se usan valores vacíos.")
         return Configuracion()
     valores = {}
-    for campo in ("notas", "nombre_familiar", "telefono_familiar", "sitios_de_plata"):  # T16: sitios
+    for campo in ("notas", "nombre_familiar", "telefono_familiar", "sitios_de_plata", "pantalla"):  # T16: sitios
         valor = datos.get(campo, "")
         valores[campo] = valor if isinstance(valor, str) else ""
     valores["aviso_historial_visto"] = datos.get("aviso_historial_visto") is True

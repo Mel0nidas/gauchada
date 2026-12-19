@@ -19,7 +19,7 @@ SIN_CUPO_POR_AHORA = "Por ahora no puedo ayudarte más."
 SIN_CUPO = "Vuelvo {cuando}. Si es urgente, llamá a {familiar}."
 
 # T02: lo que dice el botón de llamada en cada estado de la activación.
-BOTON_APAGADO = "Tocame"
+BOTON_APAGADO = "¿Te ayudo?"
 BOTON_ESCUCHANDO = "Te escucho"
 BOTON_TRABAJANDO = "Pensando"
 
@@ -204,3 +204,14 @@ ATAJO_SONIDO = {
 ATAJO_BUSCAR = "Listo, te lo busqué en internet."
 DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+
+# Elegir pantalla al arrancar
+INICIADOR_TITULO = "¿En qué pantalla querés a Gauchada?"
+INICIADOR_AYUDA = "Va a mirar y a trabajar solo en esa. Cada pantalla muestra su número."
+INICIADOR_PANTALLA = "Pantalla {numero}"
+INICIADOR_PRINCIPAL = "principal"
+VARIAS_PANTALLAS = (
+    "La computadora tiene {cuantas} pantallas y vos ves y manejás UNA sola (la de la captura). "
+    "Las ventanas de la lista pueden estar en otra pantalla: abrir \"nombre\" las trae a esta. "
+    "Si la persona pide traer algo de la otra pantalla, usá abrir."
+)

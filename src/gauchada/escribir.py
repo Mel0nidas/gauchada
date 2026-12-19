@@ -51,6 +51,8 @@ from gauchada.elementos import CAMPO_DE_CONTRASENA, Elemento, limpiar_nombre, ma
 from gauchada.enganos import es_consola  # H04
 from gauchada.marcas import Escala
 
+from gauchada import pantalla
+
 log = logging.getLogger(__name__)
 
 LARGO_MAXIMO = 500  # caracteres que se escriben como mucho de una vez
@@ -529,15 +531,16 @@ class TecladoWindows:
         r = wintypes.RECT()
         if not ctypes.windll.user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r)):
             return None
-        return r.left, r.top, r.right, r.bottom
+        ox, oy = pantalla.activa().x, pantalla.activa().y
+        return r.left - ox, r.top - oy, r.right - ox, r.bottom - oy
 
     def pantalla(self) -> tuple[int, int]:
         if sys.platform != "win32":
             return 0, 0
         import ctypes
 
-        user32 = ctypes.windll.user32
-        return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+        activa = pantalla.activa()
+        return activa.ancho, activa.alto
 
     def foco(self, tiempo_limite: float = TIEMPO_FOCO) -> Foco | None:
         """El elemento con el foco del teclado, por UI Automation. Nunca lee su valor.
@@ -601,13 +604,14 @@ class TecladoWindows:
         from ctypes import wintypes
 
         user32 = ctypes.windll.user32
-        ancho, alto = self.pantalla()
         antes = wintypes.POINT()
         tenia = bool(user32.GetCursorPos(ctypes.byref(antes)))
-        eventos = [_raton(*_absoluto(x, y, ancho, alto), _MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE)]
+        dx, dy, extra = pantalla.movida_absoluta(x, y)
+        eventos = [_raton(dx, dy, _MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE | extra)]
         eventos.append(_raton(0, 0, _MOUSEEVENTF_WHEEL, (toques * _WHEEL_DELTA) & 0xFFFFFFFF))
         if tenia:
-            eventos.append(_raton(*_absoluto(antes.x, antes.y, ancho, alto), _MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE))
+            dx, dy, extra = pantalla.movida_absoluta(*pantalla.a_local(antes.x, antes.y))
+            eventos.append(_raton(dx, dy, _MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE | extra))
         _mandar(eventos)
         fin = time.monotonic() + 0.5
         ahora = wintypes.POINT()
@@ -644,8 +648,8 @@ def _leer_foco() -> Foco | None:
     return Foco(
         tipo_de_control=int(el.CachedControlType),
         nombre=str(el.CachedName or ""),
-        x=r.left,
-        y=r.top,
+        x=r.left - pantalla.activa().x,
+        y=r.top - pantalla.activa().y,
         ancho=r.right - r.left,
         alto=r.bottom - r.top,
         pid=int(el.CachedProcessId),

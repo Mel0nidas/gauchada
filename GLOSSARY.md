@@ -24,6 +24,10 @@ _Avoid_: ayudante, guía, agente, bot
 La píldora chica, arriba al centro de la pantalla, con la que la persona asistida activa al asistente.
 _Avoid_: botón AYUDA, atajo, hotkey
 
+**Pantalla del asistente**:
+La única pantalla en la que el asistente mira, marca y actúa cuando la computadora tiene más de una. Se elige al abrirlo.
+_Avoid_: monitor, pantalla principal (la principal es la de Windows, que puede no ser la elegida)
+
 **Activación**:
 El momento en que la persona asistida toca el botón de llamada y el asistente empieza a escuchar. Fuera de una activación el asistente no escucha ni mira.
 _Avoid_: llamada (se confunde con llamar a un cliente), wake word, encendido

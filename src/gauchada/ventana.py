@@ -47,6 +47,7 @@ from gauchada.capa import Brillo, Capa
 from gauchada.captura import excluir_de_capturas, sacar_captura
 from gauchada.motor import Motor, MotorClaudeCode
 from gauchada.pedido import atender_pedido
+from gauchada import pantalla as pantallas
 from gauchada.adelanto import Adelanto
 from gauchada.elementos import leer_pantalla
 from gauchada.elementos import despertar as despertar_pantalla
@@ -63,7 +64,7 @@ from gauchada.freno import Freno, VigiaDelMouse, pedido_para_seguir  # T19: la d
 from gauchada.clic import pedido_para_reintentar  # T12
 from gauchada.confirmacion import Confirmaciones, Decision as DecisionDeConfirmacion, es_solo_si  # T15
 from gauchada.pedido import hacer_confirmada  # T15
-from gauchada import tareas  # T18
+from gauchada import plata, tareas  # T18
 from gauchada import plata  # T18: lee la ventana de adelante (programa, título, hwnd)
 from gauchada import correccion  # T19: freno, seguí, corrección, respuesta o ruido
 from gauchada.correccion import Que  # T19
@@ -141,7 +142,7 @@ class BotonDeLlamada(QWidget):
         self.k = self.e.escala_pildora  # todo se dibuja en "píxeles de diseño" y se escala
         self.setFixedSize(round(ANCHO_BOTON * self.k), round(ALTO_BOTON * self.k))
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Tocame si necesitás ayuda")
+        self.setToolTip("Llamame si necesitás ayuda")
         self.estado = Estado.APAGADO
         # Movimiento.
         self.reloj = time.monotonic  # se puede cambiar para dibujar un instante dado
@@ -635,7 +636,11 @@ class Asistente:
         self.conversacion = Conversacion()
         self.memoria = Memoria()  # lo que pidió hace un momento, para el contexto
         # La pantalla se mira apenas se activa, mientras la persona habla: no se manda nada hasta el pedido.
-        self.adelanto = Adelanto(lambda destino: sacar_captura(destino), lambda escala: leer_pantalla(escala))
+        self.adelanto = Adelanto(
+            lambda destino: sacar_captura(destino),
+            lambda escala: leer_pantalla(escala),
+            mirar_plata=lambda elementos: plata.Guardia().mirar(elementos),
+        )
         self._corrido = False  # el asistente se corrió para no tapar un clic
         self._se_corrio = False
         # T07: acompañar paso a paso. Mientras hay marcas, se mira si la pantalla cambió.
@@ -685,7 +690,7 @@ class Asistente:
 
     def _ubicar(self) -> None:
         """Como Skydive: la píldora arriba al centro y la burbuja justo debajo."""
-        zona = QGuiApplication.primaryScreen().availableGeometry()
+        zona = pantallas.qt().availableGeometry()
         x = zona.center().x() - self.boton.width() // 2
         y = zona.top() + (MARGEN if self.boton.e.mayores else 12) - round(SOMBRA * self.boton.k)
         self.boton.move(x, y)
@@ -707,14 +712,15 @@ class Asistente:
     def _apartarse(self, x: int, y: int, listo) -> None:
         try:
             self._se_corrio = False
-            escala = QGuiApplication.primaryScreen().devicePixelRatio() or 1.0
-            punto = QPoint(round(x / escala), round(y / escala))
+            suya = pantallas.qt()
+            escala = suya.devicePixelRatio() or 1.0
+            punto = QPoint(suya.geometry().x() + round(x / escala), suya.geometry().y() + round(y / escala))
             margen = 24
             if self.panel.isVisible() and self.panel.geometry().adjusted(-margen, -margen, margen, margen).contains(punto):
                 self.panel.hide()
                 self._se_corrio = True
             if self.boton.geometry().adjusted(-margen, -margen, margen, margen).contains(punto):
-                zona = QGuiApplication.primaryScreen().availableGeometry()
+                zona = suya.availableGeometry()
                 # La píldora está dibujada en el centro de su ventana: se la lleva a un costado, lejos del punto.
                 a_la_derecha = punto.x() < zona.center().x()
                 destino = zona.right() - self.boton.width() * 2 // 3 if a_la_derecha else zona.left() - self.boton.width() // 3
@@ -1177,7 +1183,9 @@ class Asistente:
     def _atajo(self, texto: str):
         """ "Abrime X" con el nombre exacto de un programa: al instante, sin el modelo."""
         programas = getattr(self.ejecutor, "programas", None)
-        return atajos.directo(texto, getattr(programas, "buscar", None))
+        return atajos.directo(
+            texto, getattr(programas, "buscar", None), parecido=getattr(programas, "buscar_parecido", None)
+        )
 
     def _partes_de_tarea(self, numero: int, motor, capturar) -> tareas.Partes:
         """Lo de verdad para el bucle. La primera captura es la de siempre; las demás, nuevas."""
@@ -1188,10 +1196,10 @@ class Asistente:
                 return primera.pop()(destino)
             return captura_vigilada(self.activacion, numero, sacar_captura)(destino)
 
-        capturar_rapido, leer_rapido = self.adelanto.envolver(capturar_vuelta, leer_pantalla)
+        capturar_rapido, leer_rapido, guardia_rapida = self.adelanto.envolver(capturar_vuelta, leer_pantalla, plata.Guardia())
         return tareas.Partes(
             atender=lambda texto, motor_, ejecutor: atender_pedido(
-                texto, motor_, capturar_rapido, leer_rapido, ejecutor, atajo=self._atajo
+                texto, motor_, capturar_rapido, leer_rapido, ejecutor, guardia_de_plata=guardia_rapida, atajo=self._atajo
             ),
             motor=motor,
             ejecutor=self.ejecutor,
@@ -1378,6 +1386,9 @@ def main() -> None:
     _preparar_registro()
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
+    from gauchada import iniciador
+
+    iniciador.elegir_pantalla(sys.argv[1:])  # con más de una pantalla, pregunta en cuál trabajar
     programas = Programas()
     programas.precargar()  # T09: la lista de programas se lee en segundo plano al arrancar
     asistente = Asistente(MotorConNotas(MotorConProgramas(MotorClaudeCode(), programas)), Ejecutor(programas))

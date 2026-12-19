@@ -45,6 +45,8 @@ from gauchada import textos
 from gauchada.elementos import CAMPO_DE_CONTRASENA, Elemento, marca_de_elemento
 from gauchada.marcas import Escala, Marca
 
+from gauchada import pantalla
+
 log = logging.getLogger(__name__)
 
 VARIABLE = "GAUCHADA_CLIC"
@@ -409,7 +411,7 @@ class SistemaWindows:
         punto = wintypes.POINT()
         if not ctypes.windll.user32.GetCursorPos(ctypes.byref(punto)):
             return None
-        return punto.x, punto.y
+        return pantalla.a_local(punto.x, punto.y)  # desde la esquina de la pantalla del asistente
 
     def boton_apretado(self) -> bool:
         if sys.platform != "win32":
@@ -430,7 +432,7 @@ class SistemaWindows:
         user32.WindowFromPoint.argtypes = [wintypes.POINT]
         user32.GetAncestor.restype = wintypes.HWND
         user32.GetAncestor.argtypes = [wintypes.HWND, ctypes.c_uint]
-        hwnd = user32.WindowFromPoint(wintypes.POINT(x, y))
+        hwnd = user32.WindowFromPoint(wintypes.POINT(*pantalla.a_escritorio(x, y)))
         if not hwnd:
             return None
         raiz = user32.GetAncestor(hwnd, _GA_ROOT) or hwnd
@@ -486,6 +488,7 @@ class SistemaWindows:
             propio = os.getpid()
             encontrada = [False]
             FIRMA = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            ex, ey = pantalla.a_escritorio(x, y)  # las ventanas se miden en el escritorio entero
 
             def cada_una(hwnd, _):
                 pid = wintypes.DWORD()
@@ -496,7 +499,7 @@ class SistemaWindows:
                     return True  # la capa: los clics la atraviesan
                 r = wintypes.RECT()
                 user32.GetWindowRect(hwnd, ctypes.byref(r))
-                if r.left <= x < r.right and r.top <= y < r.bottom:
+                if r.left <= ex < r.right and r.top <= ey < r.bottom:
                     encontrada[0] = True
                     return False
                 return True
@@ -522,7 +525,7 @@ class SistemaWindows:
             if boton == "izquierdo"
             else (_MOUSEEVENTF_RIGHTDOWN, _MOUSEEVENTF_RIGHTUP)
         )
-        ancho, alto = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)  # pantalla principal, físicos
+        ancho, alto = 0, 0  # ya no se usan: la cuenta la hace `pantalla.movida_absoluta`
         antes = self.posicion()
         # Cada toque va en una tanda con su movida al punto, y Windows procesa las tandas en
         # orden: el clic cae en el punto aunque lo procese un poco después, y recién al final
@@ -547,11 +550,10 @@ _MOUSEEVENTF_MOVE = 0x0001
 _MOUSEEVENTF_ABSOLUTE = 0x8000
 
 
-def _movida(x: int, y: int, ancho: int, alto: int) -> tuple[int, int, int]:
-    """Un movimiento a un punto exacto de la pantalla principal (coordenadas de 0 a 65535)."""
-    dx = int((x + 0.5) * 65536 / max(1, ancho))
-    dy = int((y + 0.5) * 65536 / max(1, alto))
-    return dx, dy, _MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE
+def _movida(x: int, y: int, ancho: int = 0, alto: int = 0) -> tuple[int, int, int]:
+    """Un movimiento a un punto exacto de la pantalla del asistente (Windows lo pide de 0 a 65535)."""
+    dx, dy, extra = pantalla.movida_absoluta(x, y)
+    return dx, dy, _MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE | extra
 
 
 def _mandar_eventos(eventos: list[tuple[int, int, int]]) -> None:

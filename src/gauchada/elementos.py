@@ -28,6 +28,8 @@ from typing import Callable, Iterable
 from gauchada.enganos import limpiar_de_pantalla  # T17
 from gauchada.marcas import Escala, Marca, Rect, a_pantalla
 
+from gauchada import pantalla
+
 log = logging.getLogger(__name__)
 
 MAXIMO = 150  # elementos que viajan en el pedido
@@ -344,6 +346,8 @@ def _leer() -> list[Elemento]:
     pedido.AutomationElementMode = U.AutomationElementMode_None
 
     resultado: list[Elemento] = []
+    activa = pantalla.activa()
+    ox, oy = activa.x, activa.y  # los elementos se anotan desde la esquina de la pantalla del asistente
     for hwnd in (ventana_de_adelante(propio), barra_de_tareas()):
         if not hwnd:
             continue
@@ -365,7 +369,7 @@ def _leer() -> list[Elemento]:
                     continue
                 r = el.CachedBoundingRectangle
                 resultado.append(
-                    Elemento(tipo, limpiar_nombre(el.CachedName), r.left, r.top, r.right - r.left, r.bottom - r.top)
+                    Elemento(tipo, limpiar_nombre(el.CachedName), r.left - ox, r.top - oy, r.right - r.left, r.bottom - r.top)
                 )
             except Exception:
                 continue
@@ -382,9 +386,23 @@ _CLASES_SALTEADAS = {"Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
 
 
 def barra_de_tareas() -> int:
+    """La barra de tareas de la pantalla del asistente (cada pantalla puede tener la suya)."""
     import ctypes
+    from ctypes import wintypes
 
-    return ctypes.windll.user32.FindWindowW("Shell_TrayWnd", None) or 0
+    user32 = ctypes.windll.user32
+    principal = user32.FindWindowW("Shell_TrayWnd", None) or 0
+    if pantalla.activa().principal:
+        return principal
+    user32.FindWindowExW.restype = wintypes.HWND
+    user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    hwnd = None
+    while True:
+        hwnd = user32.FindWindowExW(None, hwnd, "Shell_SecondaryTrayWnd", None)
+        if not hwnd:
+            return 0  # esa pantalla no tiene barra de tareas
+        if pantalla.ventana_en_la_activa(hwnd):
+            return int(hwnd)
 
 
 def ventana_de_adelante(propio: int) -> int:
@@ -426,8 +444,13 @@ def ventana_de_adelante(propio: int) -> int:
             return False
         r = wintypes.RECT()
         user32.GetWindowRect(hwnd, ctypes.byref(r))
-        return r.right > r.left and r.bottom > r.top
+        if not (r.right > r.left and r.bottom > r.top):
+            return False
+        # Con más de una pantalla, "adelante" es la de más arriba EN la pantalla del asistente.
+        return activa.contiene((r.left + r.right) / 2, (r.top + r.bottom) / 2) if varias else True
 
+    activa = pantalla.activa()
+    varias = pantalla.hay_varias()
     adelante = user32.GetForegroundWindow()
     if sirve(adelante):
         return adelante

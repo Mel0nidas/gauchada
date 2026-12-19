@@ -58,10 +58,12 @@ class FinDeFrase:
     def __init__(
         self,
         tasa: int = TASA,
-        silencio_fin: float = 1.2,  # pausa que marca el fin de la frase
+        silencio_fin: float = 1.1,  # pausa que marca el fin de una frase corta (una orden)
+        silencio_fin_largo: float = 1.9,  # en una frase larga la persona para a pensar: se espera más
+        frase_larga: float = 2.8,  # segundos hablando desde los que la frase cuenta como larga
         voz_minima: float = 0.3,  # menos voz que esto es un ruido suelto, no una frase
         arranque: float = 0.15,  # voz seguida que hace falta para empezar la frase
-        largo_maximo: float = 15.0,  # una frase más larga se corta acá
+        largo_maximo: float = 25.0,  # una frase más larga se corta acá
         previo: float = 0.3,  # audio que se guarda de antes de que empiece la voz
         umbral_minimo: float = 0.004,
         factor: float = 3.0,
@@ -70,6 +72,8 @@ class FinDeFrase:
         self.tasa = tasa
         cuadros = lambda segundos: max(1, int(round(segundos * tasa / CUADRO)))  # noqa: E731
         self._fin = cuadros(silencio_fin)
+        self._fin_largo = max(self._fin, cuadros(silencio_fin_largo))
+        self._frase_larga = cuadros(frase_larga)
         self._voz_minima = cuadros(voz_minima)
         self._arranque = cuadros(arranque)
         self._maximo = cuadros(largo_maximo)
@@ -139,7 +143,9 @@ class FinDeFrase:
             self._silencio = 0
         else:
             self._silencio += 1
-        if self._silencio >= self._fin or len(self._frase) >= self._maximo:
+        hablado = len(self._frase) - self._silencio  # lo que dura la frase hasta la última voz
+        fin = self._fin_largo if hablado >= self._frase_larga else self._fin
+        if self._silencio >= fin or len(self._frase) >= self._maximo:
             return self._cerrar_frase()
         return None
 

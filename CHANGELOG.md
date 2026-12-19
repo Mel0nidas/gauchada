@@ -1,5 +1,18 @@
 # Cambios
 
+## 0.3.0 · 2026-12-19
+
+Varias pantallas y mejor oído.
+
+- Con más de una pantalla, al abrir pregunta en cuál trabajar (cada pantalla muestra su número). Queda guardado y se cambia en las opciones. `--pantalla=N` elige sin preguntar.
+- Mira, marca y toca solo en esa pantalla. "Abrime X" trae la ventana si estaba en otra.
+- Entiende mejor lo dictado: las órdenes en voseo que el reconocedor escribe mal ("quiero que hablas WhatsApp"), las muletillas y los nombres parecidos de programas ("chrome", "calculadora").
+- Hace lo que se le pide en vez de ofrecerlo con una pregunta.
+- En frases largas espera una pausa más larga antes de dar el pedido por terminado.
+- La píldora apagada dice "¿Te ayudo?".
+- El chequeo de bancos también se adelanta mientras la persona habla.
+- Si la pantalla elegida se apaga o se desenchufa, pasa sola a la principal.
+
 ## 0.2.0 · 2026-12-19
 
 Más rápido y con más contexto.

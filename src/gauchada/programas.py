@@ -298,8 +298,9 @@ def listar_ventanas() -> list[Ventana]:
 def traer_adelante(hwnd: int) -> bool:
     if sys.platform != "win32":
         return False
-    from gauchada import _ventanas_windows
+    from gauchada import _ventanas_windows, pantalla
 
+    pantalla.traer_ventana(hwnd)  # si está en otra pantalla, viene a la del asistente
     return _ventanas_windows.traer_adelante(hwnd)
 
 
@@ -323,6 +324,13 @@ def lanzar_programa(programa: Programa) -> None:
         os.startfile(programa.destino)  # type: ignore[attr-defined]
     else:
         raise ValueError(f"tipo de programa desconocido: {programa.tipo}")
+    from gauchada import pantalla
+
+    def su_ventana() -> int | None:
+        ventana = ventana_de(programa, listar_ventanas())
+        return ventana.hwnd if ventana is not None else None
+
+    pantalla.traer_cuando_aparezca(su_ventana)  # si Windows lo abre en otra pantalla, se lo trae a la del asistente
 
 
 # --- navegador predeterminado ---
@@ -494,6 +502,38 @@ class Programas:
                 ventana = ventana_de(p, actuales)
                 return Destino(programa=p, ventana=ventana)
         return None
+
+    def buscar_parecido(self, nombre: str) -> Destino | None:
+        """Un programa del catálogo cuando el nombre no es exacto: dictado, a medias o mal escrito.
+
+        Solo si hay UN candidato claro: el único programa que tiene esas palabras enteras
+        ("chrome" por "Google Chrome") o el único que suena casi igual ("guasap" por "WhatsApp").
+        Con dos candidatos, None: que decida el modelo mirando la pantalla.
+        """
+        import difflib
+
+        clave = normalizar(nombre)
+        if len(clave) < 4:
+            return None
+        nombres: dict[str, Programa] = {}
+        for p in self.catalogo():
+            nombres.setdefault(normalizar(en_lista(p.nombre, LARGO_NOMBRE)), p)
+        con_las_palabras = [n for n in nombres if f" {clave} " in f" {n} "]
+        if len(con_las_palabras) == 1:
+            elegido = con_las_palabras[0]
+        elif con_las_palabras:
+            return None
+        else:
+            pegado = clave.replace(" ", "")
+            cercanos = [
+                n for n in nombres
+                if difflib.SequenceMatcher(None, pegado, n.replace(" ", "")).ratio() >= 0.82
+            ]
+            if len(cercanos) != 1:
+                return None
+            elegido = cercanos[0]
+        programa = nombres[elegido]
+        return Destino(programa=programa, ventana=ventana_de(programa, self.ventanas()))
 
     def es_del_catalogo(self, programa: Programa) -> bool:
         with self._candado:

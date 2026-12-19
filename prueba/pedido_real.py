@@ -31,6 +31,10 @@ logging.getLogger("comtypes").setLevel(logging.WARNING)
 logging.getLogger("gauchada.pedido").setLevel(logging.DEBUG)
 logging.getLogger("gauchada.freno").setLevel(logging.DEBUG)
 app = QApplication(sys.argv)
+from gauchada import iniciador
+
+print("pantalla:", iniciador.elegir_pantalla(sys.argv[1:], preguntar=lambda pantallas, anterior: anterior))
+args = [x for x in args if not x.startswith("--pantalla")]
 programas = Programas()
 programas.precargar()
 a = Asistente(MotorConNotas(MotorConProgramas(MotorClaudeCode(), programas)), Ejecutor(programas))
